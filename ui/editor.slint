@@ -10,6 +10,7 @@ export component Editor inherits Window {
 
     in-out property <string> editor-text <=> editor.text;
     in property <bool> correcting;
+    in property <bool> can-correct;
     in property <string> status;
 
     callback edit-text(string);
@@ -51,7 +52,7 @@ export component Editor inherits Window {
 
                 Button {
                     text: "Corriger";
-                    enabled: !root.correcting && root.editor-text != "";
+                    enabled: root.can-correct;
                     clicked => { root.correct-text(); }
                 }
 

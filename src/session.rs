@@ -48,8 +48,19 @@ impl Session {
         }
     }
 
+    pub(crate) fn can_start_correction(&self) -> bool {
+        self.state == State::Editing && !self.text.trim().is_empty()
+    }
+
+    pub(crate) fn active_request(&self) -> Option<RequestId> {
+        match self.state {
+            State::Correcting(id) => Some(id),
+            State::Closed | State::Editing => None,
+        }
+    }
+
     pub(crate) fn start_correction(&mut self) -> Option<Correction> {
-        if self.state != State::Editing || self.text.trim().is_empty() {
+        if !self.can_start_correction() {
             return None;
         }
 

@@ -61,12 +61,15 @@ fn reopening_discards_edits_and_ignores_old_results_during_new_correction() {
 #[test]
 fn empty_or_closed_session_cannot_start_a_correction() {
     let mut session = Session::default();
+    assert!(!session.can_start_correction());
     assert!(session.start_correction().is_none());
 
-    session.open(" \n".into());
+    session.open(" \n\u{a0}".into());
+    assert!(!session.can_start_correction());
     assert!(session.start_correction().is_none());
 
     session.edit("text".into());
+    assert!(session.can_start_correction());
     session.close();
     assert!(session.start_correction().is_none());
 }

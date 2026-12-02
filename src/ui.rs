@@ -2,10 +2,13 @@ use std::{
     cell::RefCell,
     env,
     io::ErrorKind,
-    path::{Path, PathBuf},
+    path::Path,
     rc::Rc,
-    sync::mpsc::{self, TryRecvError},
-    thread,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+    },
     time::Duration,
 };
 
@@ -14,13 +17,17 @@ use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use crate::{
     clipboard::Clipboard,
     config::{config_path, load_or_create},
-    llama_server::{self, CorrectionError, LlamaServer},
-    session::{Completion, RequestId, Session},
+    correction_worker::CorrectionWorker,
+    llama_server::CorrectionError,
+    session::{Completion, Correction, RequestId, Session},
 };
 
 slint::include_modules!();
 
 pub(crate) fn run() -> Result<(), slint::PlatformError> {
+    let terminating = Arc::new(AtomicBool::new(false));
+    signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&terminating))
+        .map_err(|error| format!("Impossible de préparer l’arrêt de Correcte ({error})."))?;
     let editor = Editor::new()?;
     let mut clipboard = Clipboard::default();
     let mut session = Session::default();
@@ -38,6 +45,7 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     };
     session.open(text);
     editor.set_editor_text(session.text().into());
+    editor.set_can_correct(session.can_start_correction());
 
     let xdg_config_home = env::var_os("XDG_CONFIG_HOME");
     let home = env::var_os("HOME");
@@ -55,17 +63,61 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
         editor.set_status(status.into());
     }
 
+    let worker = config
+        .and_then(|path| path.ok_or("Renseigne model_path dans config.toml puis relance Correcte."))
+        .map_err(str::to_owned)
+        .and_then(|path| {
+            CorrectionWorker::start(path).map_err(|error| {
+                format!("Impossible de démarrer le traitement de correction ({error}).")
+            })
+        });
+    let (worker, results, send_correction) = match worker {
+        Ok((worker, results)) => {
+            let sender = worker.requests.clone();
+            (Some(worker), Some(results), Ok(sender))
+        }
+        Err(error) => (None, None, Err(error)),
+    };
+
     let session = Rc::new(RefCell::new(session));
-    let server = Rc::new(RefCell::new(None));
-    let correction_timer = Rc::new(Timer::default());
     connect_editing(&editor, &session);
-    connect_correction(&editor, &session, &server, &correction_timer, config);
+    connect_correction(&editor, &session, send_correction);
     connect_copy(&editor, &session, clipboard);
     connect_close(&editor, &session);
+
+    let timer = Timer::default();
+    let editor_ref = editor.as_weak();
+    timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
+        if terminating.load(Ordering::Relaxed) {
+            let _ = slint::quit_event_loop();
+        } else if let Some(editor) = editor_ref.upgrade()
+            && let Some(results) = &results
+        {
+            match results.try_recv() {
+                Ok((id, result)) => finish_correction(&editor, &session, id, result),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    let id = session.borrow().active_request();
+                    if let Some(id) = id {
+                        finish_correction(
+                            &editor,
+                            &session,
+                            id,
+                            Err(CorrectionError::WorkerStopped),
+                        );
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => (),
+            }
+        }
+    });
     editor.invoke_focus_editor();
     let result = editor.run();
-    correction_timer.stop();
-    server.borrow_mut().take();
+    timer.stop();
+    if let Some(worker) = worker
+        && worker.shutdown().is_err()
+    {
+        eprintln!("Le traitement de correction s’est arrêté de manière inattendue.");
+    }
     result
 }
 
@@ -75,6 +127,7 @@ fn connect_editing(editor: &Editor, session: &Rc<RefCell<Session>>) {
     editor.on_edit_text(move |text| {
         session.borrow_mut().edit(text.into());
         if let Some(editor) = editor_ref.upgrade() {
+            editor.set_can_correct(session.borrow().can_start_correction());
             editor.set_status("".into());
         }
     });
@@ -83,28 +136,18 @@ fn connect_editing(editor: &Editor, session: &Rc<RefCell<Session>>) {
 fn connect_correction(
     editor: &Editor,
     session: &Rc<RefCell<Session>>,
-    server: &Rc<RefCell<Option<LlamaServer>>>,
-    timer: &Rc<Timer>,
-    model_path: Result<Option<PathBuf>, &'static str>,
+    requests: Result<Sender<Option<Correction>>, String>,
 ) {
     let session = Rc::clone(session);
-    let server = Rc::clone(server);
-    let timer = Rc::clone(timer);
     let editor_ref = editor.as_weak();
     editor.on_correct_text(move || {
         let Some(editor) = editor_ref.upgrade() else {
             return;
         };
-        let model_path = match &model_path {
-            Ok(Some(path)) => path,
-            Ok(None) => {
-                editor.set_status(
-                    "Renseigne model_path dans config.toml puis relance Correcte.".into(),
-                );
-                return;
-            }
+        let requests = match &requests {
+            Ok(requests) => requests,
             Err(status) => {
-                editor.set_status((*status).into());
+                editor.set_status(status.as_str().into());
                 return;
             }
         };
@@ -112,68 +155,13 @@ fn connect_correction(
             return;
         };
 
+        editor.set_can_correct(false);
         editor.set_correcting(true);
         editor.set_status("Correction locale en cours…".into());
-
-        let socket = {
-            let mut server = server.borrow_mut();
-            if server.as_mut().is_some_and(|server| !server.is_running()) {
-                server.take();
-            }
-            if server.is_none() {
-                match LlamaServer::start(model_path) {
-                    Ok(started) => *server = Some(started),
-                    Err(error) => {
-                        finish_correction(&editor, &session, correction.id, Err(error));
-                        return;
-                    }
-                }
-            }
-            server.as_ref().expect("server started").socket()
-        };
-
-        let (sender, receiver) = mpsc::channel();
         let id = correction.id;
-        if thread::Builder::new()
-            .spawn(move || {
-                let _ = sender.send(llama_server::correct(&socket, &correction.text));
-            })
-            .is_err()
-        {
-            server.borrow_mut().take();
-            finish_correction(&editor, &session, id, Err(CorrectionError::Transport));
-            return;
+        if requests.send(Some(correction)).is_err() {
+            finish_correction(&editor, &session, id, Err(CorrectionError::WorkerStopped));
         }
-
-        let session = Rc::clone(&session);
-        let server = Rc::clone(&server);
-        let timer_ref = Rc::downgrade(&timer);
-        let editor_ref = editor.as_weak();
-        timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
-            let result = match receiver.try_recv() {
-                Ok(result) => result,
-                Err(TryRecvError::Disconnected) => Err(CorrectionError::Transport),
-                Err(TryRecvError::Empty) => {
-                    if server
-                        .borrow_mut()
-                        .as_mut()
-                        .is_some_and(LlamaServer::is_running)
-                    {
-                        return;
-                    }
-                    Err(CorrectionError::Server)
-                }
-            };
-            if let Some(timer) = timer_ref.upgrade() {
-                timer.stop();
-            }
-            if result.is_err() {
-                server.borrow_mut().take();
-            }
-            if let Some(editor) = editor_ref.upgrade() {
-                finish_correction(&editor, &session, id, result);
-            }
-        });
     });
 }
 
@@ -191,29 +179,52 @@ fn finish_correction(
             editor.set_status("Correction terminée.".into());
         }
         Some(Completion::Failed) => {
-            editor.set_status(error.unwrap_or("La correction a échoué.").into());
+            editor.set_status(
+                error
+                    .unwrap_or_else(|| "La correction a échoué.".into())
+                    .into(),
+            );
         }
         None => return,
     }
     editor.set_correcting(false);
+    editor.set_can_correct(session.can_start_correction());
     editor.invoke_focus_editor();
 }
 
-fn correction_error_message(error: &CorrectionError) -> &'static str {
+fn correction_error_message(error: &CorrectionError) -> String {
     match error {
-        CorrectionError::InvalidModelPath => {
-            "model_path doit désigner un fichier GGUF local existant."
+        CorrectionError::InvalidModelPath => "model_path doit désigner un fichier GGUF local existant.",
+        CorrectionError::SocketDirectory(error) => {
+            return format!("Impossible de créer le répertoire du moteur local ({error}).");
         }
-        CorrectionError::MissingServer => "llama-server est introuvable dans le PATH.",
+        CorrectionError::StartServer(error) if error.kind() == ErrorKind::NotFound => {
+            "llama-server est introuvable dans le PATH."
+        }
+        CorrectionError::StartServer(error) => {
+            return format!("Impossible de lancer llama-server ({error}).");
+        }
+        CorrectionError::MonitorServer(error) => {
+            return format!("Impossible de vérifier l’état de llama-server ({error}).");
+        }
+        CorrectionError::ServerExited(status) => {
+            return format!("llama-server s’est arrêté ({status}). Vérifie le fichier GGUF et les dépendances du moteur.");
+        }
         CorrectionError::MissingCurl => "curl est introuvable dans le PATH.",
-        CorrectionError::Server => "Le moteur local n’a pas pu démarrer ou s’est arrêté.",
+        CorrectionError::CurlIo(error) => {
+            return format!("Erreur d’E/S de la correction locale ({error}).");
+        }
         CorrectionError::StartupTimeout => "Le moteur local met trop de temps à démarrer.",
         CorrectionError::RequestTimeout => "La correction dépasse le délai autorisé.",
         CorrectionError::Http => "Le moteur local a refusé la correction.",
         CorrectionError::InvalidResponse => "Le moteur local a renvoyé une réponse invalide.",
         CorrectionError::IncompleteResponse => "Le moteur local a renvoyé un résultat incomplet.",
-        CorrectionError::Transport => "Impossible de communiquer avec le moteur local.",
-    }
+        CorrectionError::CurlExited(status) => {
+            return format!("Impossible de communiquer avec le moteur local ({status}).");
+        }
+        CorrectionError::WorkerStopped => "Le traitement de correction s’est arrêté. Relance Correcte.",
+        CorrectionError::Cancelled => "Correction annulée.",
+    }.into()
 }
 
 fn connect_copy(editor: &Editor, session: &Rc<RefCell<Session>>, clipboard: Clipboard) {

@@ -1,5 +1,6 @@
 mod clipboard;
 mod config;
+mod correction_worker;
 mod llama_server;
 mod session;
 mod ui;

@@ -2,6 +2,7 @@ use std::{
     io::{BufRead, BufReader, ErrorKind, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::Path,
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -100,10 +101,13 @@ fn waits_for_model_and_sends_prompt_separately_from_text() {
             );
         },
         |socket| {
-            wait_until_ready(socket, Duration::from_secs(2)).expect("ready after retry");
+            let mut check = || Ok(());
+            wait_until_ready(socket, Duration::from_secs(2), &mut check)
+                .expect("ready after retry");
             assert_eq!(
-                request_correction(socket, text, Duration::from_secs(2)),
-                Ok("Elle a vu.\nÇa va ?".into())
+                request_correction(socket, text, Duration::from_secs(2), &mut check)
+                    .expect("complete correction"),
+                "Elle a vu.\nÇa va ?"
             );
         },
     );
@@ -127,10 +131,18 @@ fn rejects_http_errors_invalid_json_and_truncated_results() {
                 respond(stream, status, body);
             },
             |socket| {
+                let error = request_correction(
+                    socket,
+                    "Texte original",
+                    Duration::from_secs(2),
+                    &mut || Ok(()),
+                )
+                .expect_err("correction rejected");
                 assert_eq!(
-                    request_correction(socket, "Texte original", Duration::from_secs(2)),
-                    Err(expected)
+                    std::mem::discriminant(&error),
+                    std::mem::discriminant(&expected)
                 );
+                assert!(error.can_reuse_server());
             },
         );
     }
@@ -146,10 +158,43 @@ fn times_out_when_server_never_replies() {
             assert_eq!(stream.read(&mut byte).expect("client closed connection"), 0);
         },
         |socket| {
-            assert_eq!(
-                request_correction(socket, "Texte original", Duration::from_millis(100)),
-                Err(CorrectionError::RequestTimeout)
+            let error = request_correction(
+                socket,
+                "Texte original",
+                Duration::from_millis(100),
+                &mut || Ok(()),
+            )
+            .expect_err("request timeout");
+            assert!(matches!(error, CorrectionError::RequestTimeout));
+            assert!(!error.can_reuse_server());
+        },
+    );
+}
+
+#[test]
+fn cancellation_closes_an_active_request() {
+    let cancelled = AtomicBool::new(false);
+    with_server(
+        |listener| {
+            let mut stream = accept(&listener);
+            read_request(&stream);
+            cancelled.store(true, Ordering::Relaxed);
+            assert_eq!(stream.read(&mut [0]).expect("client closed connection"), 0);
+        },
+        |socket| {
+            let result = request_correction(
+                socket,
+                "Texte original",
+                Duration::from_secs(2),
+                &mut || {
+                    if cancelled.load(Ordering::Relaxed) {
+                        Err(CorrectionError::Cancelled)
+                    } else {
+                        Ok(())
+                    }
+                },
             );
+            assert!(matches!(result, Err(CorrectionError::Cancelled)));
         },
     );
 }

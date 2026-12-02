@@ -6,5 +6,6 @@ target/
 rustc-ice-*.txt
 
 # Local project files
+/.idea/
 /.codegraph/
 /docs/
