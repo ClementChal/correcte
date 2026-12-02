@@ -1,4 +1,0 @@
-Corrige uniquement l’orthographe, la grammaire et la ponctuation.
-Préserve la langue, le sens, le ton et les sauts de ligne.
-Si une correction exige de réordonner les mots, laisse la phrase telle quelle.
-Laisse un texte déjà correct inchangé. Renvoie uniquement le texte.

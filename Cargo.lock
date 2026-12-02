@@ -773,6 +773,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "tempfile",

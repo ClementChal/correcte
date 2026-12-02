@@ -4,7 +4,7 @@ Correcte is a Rust desktop utility for correcting clipboard text locally. A keyb
 
 ## Current status
 
-The Slint prototype has been validated on Debian 13, GNOME on X11, and x86-64. Correction is currently simulated.
+The Slint prototype has been validated on Debian 13, GNOME on X11, and x86-64. It runs local correction with a CPU build of `llama-server` and a configured GGUF model.
 
 - The editor receives keyboard focus on opening. It becomes read-only during a correction, then the result replaces the text and editing resumes.
 - Copy leaves the window open. Escape and the window close button discard the session. The next opening loads the current clipboard contents.
@@ -12,14 +12,22 @@ The Slint prototype has been validated on Debian 13, GNOME on X11, and x86-64. C
 
 ## Build and try the prototype
 
-On Debian, install a Rust toolchain and the build dependencies:
+On Debian, install a Rust toolchain, the build dependencies, and `curl` for local HTTP requests:
 
 ```sh
-sudo apt install build-essential pkg-config libfontconfig-dev
+sudo apt install build-essential pkg-config libfontconfig-dev curl
 cargo build --locked
 ```
 
 Copy some text and run `./target/debug/correcte`. To open it from any application, add a custom shortcut in GNOME Keyboard settings and set the command to the absolute path of that executable.
+
+To try a correction, put a `llama-server` executable with Unix socket support on the application's `PATH`. Open Correcte once to create `~/.config/correcte/config.toml` (or `$XDG_CONFIG_HOME/correcte/config.toml`), then set the absolute path to your existing model:
+
+```toml
+model_path = "/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf"
+```
+
+Restart Correcte and click **Corriger**. The first correction starts the server and loads the model. Later corrections reuse that server until Correcte exits. The application sends the prompt and text over a private Unix socket.
 
 Run the Rust tests with `cargo test --locked`.
 
