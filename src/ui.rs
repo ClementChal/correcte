@@ -12,14 +12,15 @@ use std::{
     time::Duration,
 };
 
+use i_slint_backend_winit::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 
 use crate::{
     clipboard::Clipboard,
     config::{config_path, load_or_create},
-    correction_worker::CorrectionWorker,
+    correction_worker::{CorrectionWorker, WorkerRequest},
     llama_server::CorrectionError,
-    session::{Completion, Correction, RequestId, Session},
+    session::{Completion, RequestId, Session},
 };
 
 slint::include_modules!();
@@ -81,6 +82,9 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
 
     let session = Rc::new(RefCell::new(session));
     connect_editing(&editor, &session);
+    if let Ok(requests) = &send_correction {
+        preload_after_first_redraw(&editor, requests.clone());
+    }
     connect_correction(&editor, &session, send_correction);
     connect_copy(&editor, &session, clipboard);
     connect_close(&editor, &session);
@@ -121,6 +125,21 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     result
 }
 
+fn preload_after_first_redraw(editor: &Editor, requests: Sender<WorkerRequest>) {
+    let mut requests = Some(requests);
+    editor.window().on_winit_window_event(move |_, event| {
+        if matches!(event, WindowEvent::RedrawRequested)
+            && let Some(requests) = requests.take()
+        {
+            // Winit calls this hook before Slint draws. Queue the preload after the redraw.
+            let _ = slint::invoke_from_event_loop(move || {
+                let _ = requests.send(WorkerRequest::Preload);
+            });
+        }
+        EventResult::Propagate
+    });
+}
+
 fn connect_editing(editor: &Editor, session: &Rc<RefCell<Session>>) {
     let session = Rc::clone(session);
     let editor_ref = editor.as_weak();
@@ -136,7 +155,7 @@ fn connect_editing(editor: &Editor, session: &Rc<RefCell<Session>>) {
 fn connect_correction(
     editor: &Editor,
     session: &Rc<RefCell<Session>>,
-    requests: Result<Sender<Option<Correction>>, String>,
+    requests: Result<Sender<WorkerRequest>, String>,
 ) {
     let session = Rc::clone(session);
     let editor_ref = editor.as_weak();
@@ -159,7 +178,7 @@ fn connect_correction(
         editor.set_correcting(true);
         editor.set_status("Correction locale en cours…".into());
         let id = correction.id;
-        if requests.send(Some(correction)).is_err() {
+        if requests.send(WorkerRequest::Correct(correction)).is_err() {
             finish_correction(&editor, &session, id, Err(CorrectionError::WorkerStopped));
         }
     });

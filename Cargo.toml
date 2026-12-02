@@ -5,11 +5,13 @@ edition = "2024"
 
 [dependencies]
 arboard = { version = "3.6", default-features = false }
+# Keep the first-redraw hook on the same backend version as Slint.
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 nix = { version = "0.32", default-features = false, features = ["fs"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 signal-hook = { version = "0.4.6", default-features = false }
-slint = { version = "1.19", default-features = false, features = [
+slint = { version = "=1.19.1", default-features = false, features = [
     "accessibility",
     "backend-winit-x11",
     "compat-1-2",
@@ -19,4 +21,4 @@ tempfile = "3.27.0"
 toml = { version = "1.2.3", features = ["serde"] }
 
 [build-dependencies]
-slint-build = "1.19"
+slint-build = "=1.19.1"

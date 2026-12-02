@@ -772,6 +772,7 @@ name = "correcte"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "i-slint-backend-winit",
  "nix 0.32.0",
  "serde",
  "serde_json",

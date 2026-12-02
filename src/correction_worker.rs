@@ -16,8 +16,14 @@ use crate::{
 
 pub(crate) type CorrectionReply = (RequestId, Result<String, CorrectionError>);
 
+pub(crate) enum WorkerRequest {
+    Preload,
+    Correct(Correction),
+    Shutdown,
+}
+
 pub(crate) struct CorrectionWorker {
-    pub(crate) requests: Sender<Option<Correction>>,
+    pub(crate) requests: Sender<WorkerRequest>,
     cancelled: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
@@ -43,23 +49,32 @@ impl CorrectionWorker {
 
     pub(crate) fn shutdown(self) -> thread::Result<()> {
         self.cancelled.store(true, Ordering::Relaxed);
-        let _ = self.requests.send(None);
+        let _ = self.requests.send(WorkerRequest::Shutdown);
         self.thread.join()
     }
 }
 
 fn run(
     model_path: &Path,
-    requests: &Receiver<Option<Correction>>,
+    requests: &Receiver<WorkerRequest>,
     replies: &Sender<CorrectionReply>,
     cancelled: &AtomicBool,
 ) {
     let mut server: Option<LlamaServer> = None;
-    while let Ok(Some(correction)) = requests.recv() {
+    while let Ok(request) = requests.recv() {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
-        let result = correct(&mut server, model_path, &correction.text, cancelled);
+        let correction = match request {
+            WorkerRequest::Preload => {
+                let _ = get_or_start_server(&mut server, model_path);
+                continue;
+            }
+            WorkerRequest::Correct(correction) => correction,
+            WorkerRequest::Shutdown => break,
+        };
+        let result = get_or_start_server(&mut server, model_path)
+            .and_then(|server| server.correct(&correction.text, cancelled));
         if result
             .as_ref()
             .is_err_and(|error| !error.can_reuse_server())
@@ -72,18 +87,17 @@ fn run(
     }
 }
 
-fn correct(
-    server: &mut Option<LlamaServer>,
+fn get_or_start_server<'a>(
+    server: &'a mut Option<LlamaServer>,
     model_path: &Path,
-    text: &str,
-    cancelled: &AtomicBool,
-) -> Result<String, CorrectionError> {
-    if let Some(server) = server
-        && server.exit_status()?.is_none()
+) -> Result<&'a mut LlamaServer, CorrectionError> {
+    if let Some(current) = server.as_mut()
+        && current.exit_status()?.is_some()
     {
-        return server.correct(text, cancelled);
+        server.take();
     }
-    server
-        .insert(LlamaServer::start(model_path)?)
-        .correct(text, cancelled)
+    match server {
+        Some(current) => Ok(current),
+        None => Ok(server.insert(LlamaServer::start(model_path)?)),
+    }
 }

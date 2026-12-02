@@ -27,7 +27,7 @@ To try a correction, put a `llama-server` executable with Unix socket support on
 model_path = "/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf"
 ```
 
-Restart Correcte and click **Corriger**. The first correction starts the server and loads the model. Later corrections reuse that server until Correcte exits. The application sends the prompt and text over a private Unix socket.
+Restart Correcte and click **Corriger**. After drawing the window, Correcte starts the server and loads the model in the background, even when the editor is empty. A correction waits for the server to be ready and sends the prompt and text over a private Unix socket. Correcte reuses the server until it exits.
 
 ## Test layout
 
