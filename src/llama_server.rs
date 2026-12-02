@@ -240,4 +240,5 @@ struct Message {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/llama_server.rs"]
 mod tests;

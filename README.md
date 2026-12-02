@@ -29,6 +29,20 @@ model_path = "/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf"
 
 Restart Correcte and click **Corriger**. The first correction starts the server and loads the model. Later corrections reuse that server until Correcte exits. The application sends the prompt and text over a private Unix socket.
 
+## Test layout
+
+Application code lives in `src/`. Unit tests live in `tests/unit/`, with one file per tested module.
+
+```text
+tests/
+└── unit/
+    ├── config.rs
+    ├── llama_server.rs
+    └── session.rs
+```
+
+Each source module uses `#[cfg(test)]` and `#[path]` to load its test file as a child module. This keeps private functions accessible to the tests through `super`. Cargo uses top-level files such as `tests/example.rs` for separate integration test targets.
+
 Run the Rust tests with `cargo test --locked`.
 
 ## Planned V1
