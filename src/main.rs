@@ -1,4 +1,5 @@
 mod clipboard;
+mod config;
 mod session;
 mod ui;
 

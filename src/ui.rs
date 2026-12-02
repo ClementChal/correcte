@@ -1,9 +1,10 @@
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{cell::RefCell, env, io::ErrorKind, path::Path, rc::Rc, time::Duration};
 
 use slint::{CloseRequestResponse, ComponentHandle, Timer};
 
 use crate::{
     clipboard::Clipboard,
+    config::{config_path, load_or_create},
     session::{Completion, Session},
 };
 
@@ -29,6 +30,21 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     };
     session.open(text);
     editor.set_editor_text(session.text().into());
+
+    let xdg_config_home = env::var_os("XDG_CONFIG_HOME");
+    let home = env::var_os("HOME");
+    let config = config_path(
+        xdg_config_home.as_deref().map(Path::new),
+        home.as_deref().map(Path::new),
+    )
+    .and_then(|path| load_or_create(&path));
+    if let Err(error) = config {
+        let status = match error.kind() {
+            ErrorKind::InvalidData => "Le fichier config.toml est invalide.",
+            _ => "Impossible de charger ou de créer config.toml.",
+        };
+        editor.set_status(status.into());
+    }
 
     let session = Rc::new(RefCell::new(session));
     connect_editing(&editor, &session);
