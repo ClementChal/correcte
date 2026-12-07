@@ -59,6 +59,7 @@ impl LlamaServer {
             .spawn()
             .map_err(CorrectionError::StartServer)?;
 
+        log::info!("engine_started");
         Ok(Self {
             child,
             socket_directory,
@@ -91,6 +92,7 @@ impl LlamaServer {
             }
         };
         wait_until_ready(&socket, STARTUP_TIMEOUT, &mut check)?;
+        log::info!("engine_ready");
         request_correction(&socket, text, REQUEST_TIMEOUT, &mut check)
     }
 }
@@ -99,7 +101,7 @@ impl Drop for LlamaServer {
     fn drop(&mut self) {
         // The correction worker owns the server, so reaping never blocks the event loop.
         if let Err(error) = stop_child(&mut self.child) {
-            eprintln!("Impossible d’arrêter le moteur local ({error}).");
+            log::warn!("engine_stop_failed error={:?}", error.kind());
         }
     }
 }
@@ -130,6 +132,27 @@ pub(crate) enum CorrectionError {
 }
 
 impl CorrectionError {
+    pub(crate) fn category(&self) -> &'static str {
+        match self {
+            Self::InvalidModelPath => "invalid_model_path",
+            Self::SocketDirectory(_) => "socket_directory",
+            Self::StartServer(error) if error.kind() == ErrorKind::NotFound => "server_not_found",
+            Self::StartServer(_) => "server_start",
+            Self::MonitorServer(_) => "server_monitor",
+            Self::ServerExited(_) => "server_exited",
+            Self::Cancelled => "cancelled",
+            Self::WorkerStopped => "worker_stopped",
+            Self::MissingCurl => "curl_not_found",
+            Self::CurlIo(_) => "curl_io",
+            Self::StartupTimeout => "startup_timeout",
+            Self::RequestTimeout => "request_timeout",
+            Self::Http => "http",
+            Self::InvalidResponse => "invalid_response",
+            Self::IncompleteResponse => "incomplete_response",
+            Self::CurlExited(_) => "curl_exited",
+        }
+    }
+
     pub(crate) fn can_reuse_server(&self) -> bool {
         matches!(
             self,
@@ -269,7 +292,7 @@ fn run_curl(
             Ok(None) => thread::sleep(PROCESS_POLL_INTERVAL),
             Err(error) => {
                 if let Err(cause) = stop_child(&mut child) {
-                    eprintln!("Impossible d’arrêter curl ({cause}).");
+                    log::warn!("curl_stop_failed error={:?}", cause.kind());
                 }
                 return Err(error);
             }

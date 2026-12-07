@@ -7,6 +7,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
+    time::Instant,
 };
 
 use crate::{
@@ -67,21 +68,37 @@ fn run(
         }
         let correction = match request {
             WorkerRequest::Preload => {
-                let _ = get_or_start_server(&mut server, model_path);
+                if let Err(error) = get_or_start_server(&mut server, model_path) {
+                    log::warn!("engine_preload_failed error={}", error.category());
+                }
                 continue;
             }
             WorkerRequest::Correct(correction) => correction,
             WorkerRequest::Shutdown => break,
         };
+        let id = correction.id;
+        let started_at = Instant::now();
+        log::info!("correction_started request_id={id:?}");
         let result = get_or_start_server(&mut server, model_path)
             .and_then(|server| server.correct(&correction.text, cancelled));
+        let duration_ms = started_at.elapsed().as_millis();
+        match &result {
+            Ok(_) => log::info!("correction_completed request_id={id:?} duration_ms={duration_ms}"),
+            Err(CorrectionError::Cancelled) => {
+                log::info!("correction_cancelled request_id={id:?} duration_ms={duration_ms}");
+            }
+            Err(error) => log::warn!(
+                "correction_failed request_id={id:?} duration_ms={duration_ms} error={}",
+                error.category()
+            ),
+        }
         if result
             .as_ref()
             .is_err_and(|error| !error.can_reuse_server())
         {
             server.take();
         }
-        if replies.send((correction.id, result)).is_err() {
+        if replies.send((id, result)).is_err() {
             break;
         }
     }

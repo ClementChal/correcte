@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::Sender,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use i_slint_backend_winit::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
@@ -26,6 +26,7 @@ use crate::{
 slint::include_modules!();
 
 pub(crate) fn run() -> Result<(), slint::PlatformError> {
+    let started_at = Instant::now();
     let terminating = Arc::new(AtomicBool::new(false));
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&terminating))
         .map_err(|error| format!("Impossible de préparer l’arrêt de Correcte ({error})."))?;
@@ -40,6 +41,7 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
             String::new()
         }
         Err(_) => {
+            log::warn!("clipboard_read_failed");
             editor.set_status("Impossible de lire le presse-papiers.".into());
             String::new()
         }
@@ -56,9 +58,12 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     )
     .and_then(|path| load_or_create(&path))
     .map(|config| config.model_path)
-    .map_err(|error| match error.kind() {
-        ErrorKind::InvalidData => "Le fichier config.toml est invalide.",
-        _ => "Impossible de charger ou de créer config.toml.",
+    .map_err(|error| {
+        log::warn!("config_failed error={:?}", error.kind());
+        match error.kind() {
+            ErrorKind::InvalidData => "Le fichier config.toml est invalide.",
+            _ => "Impossible de charger ou de créer config.toml.",
+        }
     });
     if let Err(status) = config {
         editor.set_status(status.into());
@@ -69,6 +74,7 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
         .map_err(str::to_owned)
         .and_then(|path| {
             CorrectionWorker::start(path).map_err(|error| {
+                log::error!("correction_worker_start_failed error={:?}", error.kind());
                 format!("Impossible de démarrer le traitement de correction ({error}).")
             })
         });
@@ -82,9 +88,7 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
 
     let session = Rc::new(RefCell::new(session));
     connect_editing(&editor, &session);
-    if let Ok(requests) = &send_correction {
-        preload_after_first_redraw(&editor, requests.clone());
-    }
+    connect_first_redraw(&editor, send_correction.as_ref().ok().cloned(), started_at);
     connect_correction(&editor, &session, send_correction);
     connect_copy(&editor, &session, clipboard);
     connect_close(&editor, &session);
@@ -120,20 +124,27 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     if let Some(worker) = worker
         && worker.shutdown().is_err()
     {
-        eprintln!("Le traitement de correction s’est arrêté de manière inattendue.");
+        log::error!("correction_worker_panicked");
     }
     result
 }
 
-fn preload_after_first_redraw(editor: &Editor, requests: Sender<WorkerRequest>) {
-    let mut requests = Some(requests);
+fn connect_first_redraw(
+    editor: &Editor,
+    requests: Option<Sender<WorkerRequest>>,
+    started_at: Instant,
+) {
+    let mut first_redraw = Some(requests);
     editor.window().on_winit_window_event(move |_, event| {
         if matches!(event, WindowEvent::RedrawRequested)
-            && let Some(requests) = requests.take()
+            && let Some(requests) = first_redraw.take()
         {
-            // Winit calls this hook before Slint draws. Queue the preload after the redraw.
+            // Winit calls this hook before Slint draws.
             let _ = slint::invoke_from_event_loop(move || {
-                let _ = requests.send(WorkerRequest::Preload);
+                log::info!("window_ready ui_ms={}", started_at.elapsed().as_millis());
+                if let Some(requests) = requests {
+                    let _ = requests.send(WorkerRequest::Preload);
+                }
             });
         }
         EventResult::Propagate
@@ -190,6 +201,9 @@ fn finish_correction(
     id: RequestId,
     result: Result<String, CorrectionError>,
 ) {
+    if matches!(result, Err(CorrectionError::WorkerStopped)) {
+        log::error!("correction_failed request_id={id:?} error=worker_stopped");
+    }
     let mut session = session.borrow_mut();
     let error = result.as_ref().err().map(correction_error_message);
     match session.complete_correction(id, result.map_err(|_| ())) {
@@ -252,9 +266,15 @@ fn connect_copy(editor: &Editor, session: &Rc<RefCell<Session>>, clipboard: Clip
     let editor_ref = editor.as_weak();
     editor.on_copy_text(move || {
         if let Some(editor) = editor_ref.upgrade() {
-            let status = match clipboard.borrow_mut().write_text(session.borrow().text()) {
-                Ok(()) => "Copié",
-                Err(_) => "Impossible de copier le texte.",
+            let status = if clipboard
+                .borrow_mut()
+                .write_text(session.borrow().text())
+                .is_ok()
+            {
+                "Copié"
+            } else {
+                log::warn!("clipboard_write_failed");
+                "Impossible de copier le texte."
             };
             editor.set_status(status.into());
         }

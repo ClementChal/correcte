@@ -38,6 +38,7 @@ tests/
 └── unit/
     ├── config.rs
     ├── llama_server.rs
+    ├── logging.rs
     └── session.rs
 ```
 
@@ -45,11 +46,22 @@ Each source module uses `#[cfg(test)]` and `#[path]` to load its test file as a 
 
 Run the Rust tests with `cargo test --locked`.
 
+## Local diagnostics
+
+Correcte keeps an `INFO` text log with the current file and one archive. Rotation starts around 1 MiB per file. The logs contain timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded.
+
+| Platform | Log directory |
+|---|---|
+| Linux | `$XDG_STATE_HOME/correcte/logs/`, or `~/.local/state/correcte/logs/` by default |
+| macOS | `~/Library/Logs/Correcte/` |
+| Windows | `%LOCALAPPDATA%\Correcte\logs\` |
+
+Linux is the current validation target. Correcte can still run when the log directory is unavailable or another instance owns the log.
+
 ## Planned V1
 
 - **Startup** · target 300 ms at the 95th percentile from triggering the shortcut to typing in the editor. If cold starts pass and the copied result remains available after exit, Correcte exits on close. Otherwise, it stays running with the window hidden.
 - **Local correction** · the Debian package will include a CPU build of `llama-server`. Initial setup will download a GGUF model. The default prompt will correct spelling, grammar, and punctuation offline while preserving the language, tone, and line breaks. Sentences that would require reordering words stay unchanged.
 - **Settings** · `~/.config/correcte/config.toml` on Debian by default. The file stores the model path and can hold choices such as prompt language and correction level once presets are available. Correcte supplies the prompt text.
-- **Diagnostics** · local logs capped at 3 MiB for timings, status, and errors. Logs will exclude the clipboard text, prompt, and correction result.
 
 Flatpak is the preferred option to evaluate for broader Linux distribution after the V1.

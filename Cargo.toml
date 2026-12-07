@@ -5,8 +5,10 @@ edition = "2024"
 
 [dependencies]
 arboard = { version = "3.6", default-features = false }
+flexi_logger = { version = "0.32", default-features = false }
 # Keep the first-redraw hook on the same backend version as Slint.
 i-slint-backend-winit = { version = "=1.19.1", default-features = false }
+log = "0.4"
 nix = { version = "0.32", default-features = false, features = ["fs"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
