@@ -783,6 +783,7 @@ dependencies = [
  "slint-build",
  "tempfile",
  "toml",
+ "x11rb",
 ]
 
 [[package]]
@@ -2632,6 +2633,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]

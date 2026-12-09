@@ -6,9 +6,10 @@ Correcte is a Rust desktop utility for correcting clipboard text locally. A keyb
 
 The Slint prototype has been validated on Debian 13, GNOME on X11, and x86-64. It runs local correction with a CPU build of `llama-server` and a configured GGUF model.
 
-- The editor receives keyboard focus on opening. It becomes read-only during a correction, then the result replaces the text and editing resumes.
+- The GNOME shortcut brings the existing window to the foreground if it is already open, reloads the clipboard, and returns keyboard focus to the editor. Correcte opens a new window only when none is open.
+- The editor becomes read-only during a correction, then the result replaces the text and editing resumes.
 - Copy leaves the window open. Escape and the window close button discard the session. The next opening loads the current clipboard contents.
-- Copying and pasting after closing has been verified on the reference machine. Release startup performance remains to be measured.
+- On the reference machine, the release prototype with model preloading reached 60.9 ms at the 95th percentile across 50 cold starts. Copying and pasting after exiting worked with both Escape and the window close button.
 
 ## Build and try the prototype
 
@@ -36,6 +37,7 @@ Application code lives in `src/`. Unit tests live in `tests/unit/`, with one fil
 ```text
 tests/
 └── unit/
+    ├── activation.rs
     ├── config.rs
     ├── llama_server.rs
     ├── logging.rs
@@ -60,7 +62,7 @@ Linux is the current validation target. Correcte can still run when the log dire
 
 ## Planned V1
 
-- **Startup** · target 300 ms at the 95th percentile from triggering the shortcut to typing in the editor. If cold starts pass and the copied result remains available after exit, Correcte exits on close. Otherwise, it stays running with the window hidden.
+- **Startup** · the prototype exits on close. Confirm this choice with the installed package by checking that the 95th percentile stays within 300 ms and that the copied result remains available after exit.
 - **Local correction** · the Debian package will include a CPU build of `llama-server`. Initial setup will download a GGUF model. The default prompt will correct spelling, grammar, and punctuation offline while preserving the language, tone, and line breaks. Sentences that would require reordering words stay unchanged.
 - **Settings** · `~/.config/correcte/config.toml` on Debian by default. The file stores the model path and can hold choices such as prompt language and correction level once presets are available. Correcte supplies the prompt text.
 

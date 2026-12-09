@@ -9,7 +9,7 @@ flexi_logger = { version = "0.32", default-features = false }
 # Keep the first-redraw hook on the same backend version as Slint.
 i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 log = "0.4"
-nix = { version = "0.32", default-features = false, features = ["fs"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "socket", "user"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 signal-hook = { version = "0.4.6", default-features = false }
@@ -21,6 +21,7 @@ slint = { version = "=1.19.1", default-features = false, features = [
 ] }
 tempfile = "3.27.0"
 toml = { version = "1.2.3", features = ["serde"] }
+x11rb = "0.13"
 
 [build-dependencies]
 slint-build = "=1.19.1"

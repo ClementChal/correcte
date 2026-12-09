@@ -1,3 +1,4 @@
+mod activation;
 mod clipboard;
 mod config;
 mod correction_worker;
@@ -7,9 +8,14 @@ mod session;
 mod ui;
 
 fn main() -> Result<(), slint::PlatformError> {
+    let Some(activation_listener) = activation::listen_or_activate()
+        .map_err(|error| format!("Impossible d’activer Correcte ({error})."))?
+    else {
+        return Ok(());
+    };
     let _logging = logging::init();
     log::info!("application_started pid={}", std::process::id());
-    let result = ui::run();
+    let result = ui::run(activation_listener);
     if result.is_err() {
         log::error!("application_failed error=platform");
     } else {

@@ -1,6 +1,7 @@
 use std::{
     cell::RefCell,
     env,
+    error::Error,
     io::ErrorKind,
     path::Path,
     rc::Rc,
@@ -12,10 +13,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use i_slint_backend_winit::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use i_slint_backend_winit::{
+    EventResult, WinitWindowAccessor,
+    winit::{
+        event::WindowEvent,
+        raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    },
+};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 
 use crate::{
+    activation::ActivationListener,
     clipboard::Clipboard,
     config::{config_path, load_or_create},
     correction_worker::{CorrectionWorker, WorkerRequest},
@@ -25,30 +34,15 @@ use crate::{
 
 slint::include_modules!();
 
-pub(crate) fn run() -> Result<(), slint::PlatformError> {
+pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::PlatformError> {
     let started_at = Instant::now();
     let terminating = Arc::new(AtomicBool::new(false));
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&terminating))
         .map_err(|error| format!("Impossible de préparer l’arrêt de Correcte ({error})."))?;
     let editor = Editor::new()?;
-    let mut clipboard = Clipboard::default();
-    let mut session = Session::default();
-
-    let text = match clipboard.read_text() {
-        Ok(Some(text)) if !text.is_empty() => text,
-        Ok(_) => {
-            editor.set_status("Le presse-papiers ne contient pas de texte.".into());
-            String::new()
-        }
-        Err(_) => {
-            log::warn!("clipboard_read_failed");
-            editor.set_status("Impossible de lire le presse-papiers.".into());
-            String::new()
-        }
-    };
-    session.open(text);
-    editor.set_editor_text(session.text().into());
-    editor.set_can_correct(session.can_start_correction());
+    let clipboard = Rc::new(RefCell::new(Clipboard::default()));
+    let session = Rc::new(RefCell::new(Session::default()));
+    load_clipboard(&editor, &session, &clipboard);
 
     let xdg_config_home = env::var_os("XDG_CONFIG_HOME");
     let home = env::var_os("HOME");
@@ -86,11 +80,10 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
         Err(error) => (None, None, Err(error)),
     };
 
-    let session = Rc::new(RefCell::new(session));
     connect_editing(&editor, &session);
     connect_first_redraw(&editor, send_correction.as_ref().ok().cloned(), started_at);
     connect_correction(&editor, &session, send_correction);
-    connect_copy(&editor, &session, clipboard);
+    connect_copy(&editor, &session, Rc::clone(&clipboard));
     connect_close(&editor, &session);
 
     let timer = Timer::default();
@@ -98,9 +91,23 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         if terminating.load(Ordering::Relaxed) {
             let _ = slint::quit_event_loop();
-        } else if let Some(editor) = editor_ref.upgrade()
-            && let Some(results) = &results
-        {
+            return;
+        }
+        let Some(editor) = editor_ref.upgrade() else {
+            return;
+        };
+        match activation_listener.activation_pending() {
+            Ok(true) => {
+                load_clipboard(&editor, &session, &clipboard);
+                editor.invoke_focus_editor();
+                if let Err(error) = activate_window(&editor) {
+                    log::warn!("window_activation_failed error={error}");
+                }
+            }
+            Ok(false) => {}
+            Err(error) => log::warn!("activation_receive_failed error={:?}", error.kind()),
+        }
+        if let Some(results) = &results {
             match results.try_recv() {
                 Ok((id, result)) => finish_correction(&editor, &session, id, result),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -120,13 +127,59 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     });
     editor.invoke_focus_editor();
     let result = editor.run();
-    timer.stop();
+    drop(timer);
     if let Some(worker) = worker
         && worker.shutdown().is_err()
     {
         log::error!("correction_worker_panicked");
     }
     result
+}
+
+fn load_clipboard(editor: &Editor, session: &RefCell<Session>, clipboard: &RefCell<Clipboard>) {
+    let (text, status) = match clipboard.borrow_mut().read_text() {
+        Ok(Some(text)) if !text.is_empty() => (text, ""),
+        Ok(_) => (String::new(), "Le presse-papiers ne contient pas de texte."),
+        Err(_) => {
+            log::warn!("clipboard_read_failed");
+            (String::new(), "Impossible de lire le presse-papiers.")
+        }
+    };
+    let mut session = session.borrow_mut();
+    session.open(text);
+    editor.set_editor_text(session.text().into());
+    editor.set_correcting(false);
+    editor.set_can_correct(session.can_start_correction());
+    editor.set_status(status.into());
+}
+
+fn activate_window(editor: &Editor) -> Result<(), Box<dyn Error>> {
+    let window = editor
+        .window()
+        .with_winit_window(|window| match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
+            RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+            _ => None,
+        })
+        .flatten()
+        .ok_or("Fenêtre X11 indisponible.")?;
+    let (connection, _) = x11rb::connect(None)?;
+    let root = connection.get_geometry(window)?.reply()?.root;
+    let atom = connection
+        .intern_atom(false, b"_NET_ACTIVE_WINDOW")?
+        .reply()?
+        .atom;
+    // EWMH source 2 identifies activation requested directly by the user.
+    let event = ClientMessageEvent::new(32, window, atom, [2, x11rb::CURRENT_TIME, 0, 0, 0]);
+    connection
+        .send_event(
+            false,
+            root,
+            EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT,
+            event,
+        )?
+        .check()?;
+    Ok(())
 }
 
 fn connect_first_redraw(
@@ -260,8 +313,11 @@ fn correction_error_message(error: &CorrectionError) -> String {
     }.into()
 }
 
-fn connect_copy(editor: &Editor, session: &Rc<RefCell<Session>>, clipboard: Clipboard) {
-    let clipboard = RefCell::new(clipboard);
+fn connect_copy(
+    editor: &Editor,
+    session: &Rc<RefCell<Session>>,
+    clipboard: Rc<RefCell<Clipboard>>,
+) {
     let session = Rc::clone(session);
     let editor_ref = editor.as_weak();
     editor.on_copy_text(move || {
