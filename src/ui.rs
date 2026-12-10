@@ -310,7 +310,7 @@ fn correction_error_message(error: &CorrectionError) -> String {
             return format!("Impossible de créer le répertoire du moteur local ({error}).");
         }
         CorrectionError::StartServer(error) if error.kind() == ErrorKind::NotFound => {
-            "llama-server est introuvable dans le PATH."
+            "Le moteur llama-server est introuvable."
         }
         CorrectionError::StartServer(error) => {
             return format!("Impossible de lancer llama-server ({error}).");

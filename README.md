@@ -31,6 +31,39 @@ model_path = "/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf"
 
 Restart Correcte and click **Corriger**. After drawing the window, Correcte starts the server and loads the model in the background, even when the editor is empty. A correction waits for the server to be ready and sends the prompt and text over a private Unix socket. Correcte reuses the server until it exits.
 
+## Build the Debian package
+
+On Debian 13 amd64, install the prototype build dependencies plus `cmake`, `binutils`, `dpkg-dev` and `git`. Check out llama.cpp at `e5cd6e34ba1070a3e39c49d2388d7f188ef4fe35`, then build the package.
+
+```sh
+CMAKE_BUILD_PARALLEL_LEVEL=4 ./packaging/build-deb.sh /path/to/llama.cpp
+```
+
+The package is written to `target/debian/`. The bundled engine selects a compatible CPU backend at runtime. Install the generated `.deb` with `sudo apt install ./path/to/package.deb` and use the same local `model_path` configuration as above. For the GNOME shortcut, use `/usr/bin/correcte`.
+
+### Smoke-test the installed package
+
+Run the scripts as a regular user in a disposable Debian 13 environment with the package installed and networking disabled. Both tests expect the local GGUF mounted at `/test-model.gguf`.
+
+- `xvfb-run -a ./packaging/tests/container-smoke.sh` exercises correction, copying and engine shutdown. It needs `xvfb`, `xauth`, `openbox`, `x11-utils`, `xdotool`, `xclip`, `procps`, `iproute2` and a font such as `fonts-dejavu-core`.
+- `./packaging/tests/engine-smoke.sh` sends the same correction directly to the packaged engine. Mount the JSON request at `/request.json` or set `REQUEST_JSON` to its path. Generate it from the project root on the host.
+
+```sh
+python3 - <<'PY' > target/request.json
+import json
+from pathlib import Path
+
+print(json.dumps({
+    "messages": [
+        {"role": "system", "content": Path("src/prompts/strict.fr.md").read_text()},
+        {"role": "user", "content": "She have a dog."},
+    ],
+    "stream": False,
+    "temperature": 0,
+}))
+PY
+```
+
 ## Keyboard shortcuts
 
 | Default | Action |

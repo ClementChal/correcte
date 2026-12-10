@@ -29,7 +29,14 @@ impl LlamaServer {
 
         let socket_directory =
             tempfile::tempdir_in("/tmp").map_err(CorrectionError::SocketDirectory)?;
-        let mut command = Command::new("llama-server");
+        let packaged_program = option_env!("CORRECTE_PACKAGED_LLAMA_SERVER");
+        let mut command = Command::new(packaged_program.unwrap_or("llama-server"));
+        if let Some(directory) = packaged_program.and_then(|path| Path::new(path).parent()) {
+            // ggml also searches the working directory for CPU backend libraries.
+            command
+                .current_dir(directory)
+                .env_remove("GGML_BACKEND_PATH");
+        }
         // The configured GGUF and explicit flags define this private instance.
         for (name, _) in std::env::vars_os() {
             if name.as_encoded_bytes().starts_with(b"LLAMA_ARG_") {

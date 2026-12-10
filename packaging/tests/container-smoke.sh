@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+
+work=$(mktemp -d)
+trap 'kill ${app_pid:-} "$wm_pid" 2>/dev/null || true; cat "$work/openbox.log" "$work/correcte.log" 2>/dev/null || true' EXIT
+export XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state"
+mkdir -p "$XDG_CONFIG_HOME/correcte" "$work/bin"
+printf 'model_path = "/test-model.gguf"\n' > "$XDG_CONFIG_HOME/correcte/config.toml"
+printf '#!/bin/sh\ntouch "%s/wrong-engine"\nexit 86\n' "$work" > "$work/bin/llama-server"
+chmod 755 "$work/bin/llama-server"
+export PATH="$work/bin:$PATH"
+
+openbox > "$work/openbox.log" 2>&1 &
+wm_pid=$!
+for attempt in $(seq 1 50); do
+    xprop -root _NET_SUPPORTING_WM_CHECK | grep -q '0x' && break
+    sleep 0.1
+done
+printf 'She have a dog.' | xclip -silent -selection clipboard
+test "$(xclip -selection clipboard -o)" = 'She have a dog.'
+correcte > "$work/correcte.log" 2>&1 &
+app_pid=$!
+window=$(timeout 10 xdotool search --sync --onlyvisible --name '^Correcte$' | head -1)
+test -n "$window"
+timeout 5 xdotool windowactivate --sync "$window"
+
+for attempt in $(seq 1 100); do
+    engine_pid=$(pgrep -P "$app_pid" -x llama-server || true)
+    if [ -n "$engine_pid" ] && ss -xlp | grep -F "pid=$engine_pid," | grep -q 'llama.sock'; then
+        break
+    fi
+    sleep 0.2
+done
+test -n "$engine_pid"
+test "$(readlink "/proc/$engine_pid/exe")" = /usr/lib/correcte/llama-server
+test ! -e "$work/wrong-engine"
+ss -xlp | grep -F "pid=$engine_pid," | grep 'llama.sock'
+if ss -lntp | grep -F "pid=$engine_pid,"; then exit 1; fi
+test -z "$(ip -o addr show scope global)"
+dpkg-query -S /usr/lib/correcte/llama-server
+
+xdotool key --clearmodifiers ctrl+Return
+for attempt in $(seq 1 400); do
+    grep -q correction_completed "$XDG_STATE_HOME"/correcte/logs/* 2>/dev/null && break
+    sleep 0.3
+done
+cat "$work/correcte.log"
+grep correction_completed "$XDG_STATE_HOME"/correcte/logs/*
+xdotool key --clearmodifiers ctrl+shift+c
+for attempt in $(seq 1 25); do
+    result=$(xclip -selection clipboard -o)
+    [ "$result" = 'She has a dog.' ] && break
+    sleep 0.2
+done
+test "$result" = 'She has a dog.'
+printf 'Offline correction: %s\n' "$result"
+xdotool key --clearmodifiers alt+F4
+wait "$app_pid"
+if kill -0 "$engine_pid" 2>/dev/null; then exit 1; fi
+printf 'Engine stopped after closing Correcte.\n'
