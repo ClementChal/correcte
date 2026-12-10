@@ -4,13 +4,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::shortcuts::ShortcutConfig;
+
 const DEFAULT_CONFIG: &str = r#"# Set this to the absolute path of your GGUF model.
 # model_path = "/path/to/model.gguf"
+
+# Optional window shortcuts
+# [shortcuts]
+# correct = "Control+Return"
+# copy_all = "Control+Shift+C"
+# close = "Control+W"
 "#;
 
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct Config {
     pub(crate) model_path: Option<PathBuf>,
+    #[serde(default)]
+    pub(crate) shortcuts: ShortcutConfig,
 }
 
 pub(crate) fn config_path(

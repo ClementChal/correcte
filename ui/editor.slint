@@ -12,6 +12,10 @@ export component Editor inherits Window {
     in property <bool> correcting;
     in property <bool> can-correct;
     in property <string> status;
+    in property <keys> correct-shortcut;
+    in property <keys> copy-all-shortcut;
+    in property <keys> close-shortcut;
+    property <bool> can-copy: !root.correcting && root.editor-text != "";
 
     callback edit-text(string);
     callback correct-text();
@@ -34,6 +38,23 @@ export component Editor inherits Window {
             return reject;
         }
 
+        KeyBinding {
+            keys: root.correct-shortcut;
+            enabled: root.can-correct;
+            activated => { root.correct-text(); }
+        }
+
+        KeyBinding {
+            keys: root.copy-all-shortcut;
+            enabled: root.can-copy;
+            activated => { root.copy-text(); }
+        }
+
+        KeyBinding {
+            keys: root.close-shortcut;
+            activated => { root.close-editor(); }
+        }
+
         VerticalLayout {
             padding: 16px;
             spacing: 12px;
@@ -51,14 +72,14 @@ export component Editor inherits Window {
                 alignment: start;
 
                 Button {
-                    text: "Corriger";
+                    text: "Corriger (" + root.correct-shortcut.to-string() + ")";
                     enabled: root.can-correct;
                     clicked => { root.correct-text(); }
                 }
 
                 Button {
-                    text: "Copier";
-                    enabled: !root.correcting && root.editor-text != "";
+                    text: "Copier (" + root.copy-all-shortcut.to-string() + ")";
+                    enabled: root.can-copy;
                     clicked => { root.copy-text(); }
                 }
 

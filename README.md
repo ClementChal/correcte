@@ -30,6 +30,27 @@ model_path = "/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf"
 
 Restart Correcte and click **Corriger**. After drawing the window, Correcte starts the server and loads the model in the background, even when the editor is empty. A correction waits for the server to be ready and sends the prompt and text over a private Unix socket. Correcte reuses the server until it exits.
 
+## Keyboard shortcuts
+
+| Default | Action |
+|---|---|
+| Ctrl+Enter | Correct the current text |
+| Ctrl+Shift+C | Copy the entire text |
+| Ctrl+W or Escape | Close Correcte |
+
+Enter inserts a line break and Ctrl+C copies the current selection. The shortcut that opens or focuses Correcte is configured in GNOME Keyboard settings.
+
+To customize window shortcuts, add any of these settings to `config.toml` and restart Correcte. Omitted settings keep their defaults.
+
+```toml
+[shortcuts]
+correct = "Control+Return"
+copy_all = "Control+Shift+C"
+close = "Control+W"
+```
+
+Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional modifiers `Control` and `Shift`. Correcte rejects duplicate combinations and reserves the standard editing shortcuts. If a combination is invalid, Correcte displays a message and uses the defaults. Escape remains available in addition to the configured close shortcut.
+
 ## Test layout
 
 Application code lives in `src/`. Unit tests live in `tests/unit/`, with one file per tested module.

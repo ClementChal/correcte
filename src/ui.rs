@@ -30,6 +30,7 @@ use crate::{
     correction_worker::{CorrectionWorker, WorkerRequest},
     llama_server::CorrectionError,
     session::{Completion, RequestId, Session},
+    shortcuts::ShortcutBindings,
 };
 
 slint::include_modules!();
@@ -51,7 +52,6 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
         home.as_deref().map(Path::new),
     )
     .and_then(|path| load_or_create(&path))
-    .map(|config| config.model_path)
     .map_err(|error| {
         log::warn!("config_failed error={:?}", error.kind());
         match error.kind() {
@@ -62,9 +62,29 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
     if let Err(status) = config {
         editor.set_status(status.into());
     }
+    let shortcuts = config.as_ref().map_or_else(
+        |_| ShortcutBindings::default(),
+        |config| {
+            config.shortcuts.bindings().unwrap_or_else(|setting| {
+                log::warn!("shortcut_config_invalid setting={setting}");
+                editor.set_status(
+                    format!("Raccourcis par défaut utilisés. Vérifie {setting} dans config.toml.")
+                        .into(),
+                );
+                ShortcutBindings::default()
+            })
+        },
+    );
+    editor.set_correct_shortcut(shortcuts.correct);
+    editor.set_copy_all_shortcut(shortcuts.copy_all);
+    editor.set_close_shortcut(shortcuts.close);
 
     let worker = config
-        .and_then(|path| path.ok_or("Renseigne model_path dans config.toml puis relance Correcte."))
+        .and_then(|config| {
+            config
+                .model_path
+                .ok_or("Renseigne model_path dans config.toml puis relance Correcte.")
+        })
         .map_err(str::to_owned)
         .and_then(|path| {
             CorrectionWorker::start(path).map_err(|error| {

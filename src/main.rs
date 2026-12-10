@@ -5,6 +5,7 @@ mod correction_worker;
 mod llama_server;
 mod logging;
 mod session;
+mod shortcuts;
 mod ui;
 
 fn main() -> Result<(), slint::PlatformError> {
