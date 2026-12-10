@@ -7,6 +7,7 @@ mod logging;
 mod session;
 mod shortcuts;
 mod ui;
+mod window_placement;
 
 fn main() -> Result<(), slint::PlatformError> {
     let Some(activation_listener) = activation::listen_or_activate()

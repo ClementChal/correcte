@@ -13,13 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use i_slint_backend_winit::{
-    EventResult, WinitWindowAccessor,
-    winit::{
-        event::WindowEvent,
-        raw_window_handle::{HasWindowHandle, RawWindowHandle},
-    },
-};
+use i_slint_backend_winit::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 
@@ -31,12 +25,14 @@ use crate::{
     llama_server::CorrectionError,
     session::{Completion, RequestId, Session},
     shortcuts::ShortcutBindings,
+    window_placement::{InitialPlacement, x11_window_id},
 };
 
 slint::include_modules!();
 
 pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::PlatformError> {
     let started_at = Instant::now();
+    let initial_placement = InitialPlacement::capture();
     let terminating = Arc::new(AtomicBool::new(false));
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&terminating))
         .map_err(|error| format!("Impossible de préparer l’arrêt de Correcte ({error})."))?;
@@ -101,7 +97,12 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
     };
 
     connect_editing(&editor, &session);
-    connect_first_redraw(&editor, send_correction.as_ref().ok().cloned(), started_at);
+    connect_initial_window_events(
+        &editor,
+        send_correction.as_ref().ok().cloned(),
+        started_at,
+        initial_placement,
+    );
     connect_correction(&editor, &session, send_correction);
     connect_copy(&editor, &session, Rc::clone(&clipboard));
     connect_close(&editor, &session);
@@ -176,11 +177,7 @@ fn load_clipboard(editor: &Editor, session: &RefCell<Session>, clipboard: &RefCe
 fn activate_window(editor: &Editor) -> Result<(), Box<dyn Error>> {
     let window = editor
         .window()
-        .with_winit_window(|window| match window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
-            RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
-            _ => None,
-        })
+        .with_winit_window(x11_window_id)
         .flatten()
         .ok_or("Fenêtre X11 indisponible.")?;
     let (connection, _) = x11rb::connect(None)?;
@@ -202,13 +199,21 @@ fn activate_window(editor: &Editor) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn connect_first_redraw(
+fn connect_initial_window_events(
     editor: &Editor,
     requests: Option<Sender<WorkerRequest>>,
     started_at: Instant,
+    initial_placement: InitialPlacement,
 ) {
+    let mut initial_placement = Some(initial_placement);
     let mut first_redraw = Some(requests);
-    editor.window().on_winit_window_event(move |_, event| {
+    editor.window().on_winit_window_event(move |window, event| {
+        // Winit reports the initial focus state when the X11 window is mapped.
+        if matches!(event, WindowEvent::Focused(_))
+            && let Some(placement) = initial_placement.take()
+        {
+            let _ = window.with_winit_window(|window| placement.center_window(window));
+        }
         if matches!(event, WindowEvent::RedrawRequested)
             && let Some(requests) = first_redraw.take()
         {

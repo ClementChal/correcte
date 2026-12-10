@@ -8,4 +8,5 @@ rustc-ice-*.txt
 # Local project files
 /.idea/
 /.codegraph/
+/.archify/
 /docs/

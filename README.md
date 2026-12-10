@@ -7,6 +7,7 @@ Correcte is a Rust desktop utility for correcting clipboard text locally. A keyb
 The Slint prototype has been validated on Debian 13, GNOME on X11, and x86-64. It runs local correction with a CPU build of `llama-server` and a configured GGUF model.
 
 - The GNOME shortcut brings the existing window to the foreground if it is already open, reloads the clipboard, and returns keyboard focus to the editor. Correcte opens a new window only when none is open.
+- A new window opens centered on the screen of the active application. Bringing an existing window back keeps its position.
 - The editor becomes read-only during a correction, then the result replaces the text and editing resumes.
 - Copy leaves the window open. Escape and the window close button discard the session. The next opening loads the current clipboard contents.
 - On the reference machine, the release prototype with model preloading reached 60.9 ms at the 95th percentile across 50 cold starts. Copying and pasting after exiting worked with both Escape and the window close button.
@@ -62,7 +63,8 @@ tests/
     ├── config.rs
     ├── llama_server.rs
     ├── logging.rs
-    └── session.rs
+    ├── session.rs
+    └── window_placement.rs
 ```
 
 Each source module uses `#[cfg(test)]` and `#[path]` to load its test file as a child module. This keeps private functions accessible to the tests through `super`. Cargo uses top-level files such as `tests/example.rs` for separate integration test targets.
