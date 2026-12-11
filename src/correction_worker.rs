@@ -11,6 +11,7 @@ use std::{
 };
 
 use crate::{
+    config::EngineTimeouts,
     llama_server::{CorrectionError, LlamaServer},
     session::{Correction, RequestId},
 };
@@ -30,13 +31,22 @@ pub(crate) struct CorrectionWorker {
 }
 
 impl CorrectionWorker {
-    pub(crate) fn start(model_path: PathBuf) -> io::Result<(Self, Receiver<CorrectionReply>)> {
+    pub(crate) fn start(
+        model_path: PathBuf,
+        engine_timeouts: EngineTimeouts,
+    ) -> io::Result<(Self, Receiver<CorrectionReply>)> {
         let (requests, queued) = mpsc::channel();
         let (replies, results) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
         let thread = thread::Builder::new().spawn(move || {
-            run(&model_path, &queued, &replies, &worker_cancelled);
+            run(
+                &model_path,
+                engine_timeouts,
+                &queued,
+                &replies,
+                &worker_cancelled,
+            );
         })?;
         Ok((
             Self {
@@ -57,6 +67,7 @@ impl CorrectionWorker {
 
 fn run(
     model_path: &Path,
+    engine_timeouts: EngineTimeouts,
     requests: &Receiver<WorkerRequest>,
     replies: &Sender<CorrectionReply>,
     cancelled: &AtomicBool,
@@ -80,7 +91,7 @@ fn run(
         let started_at = Instant::now();
         log::info!("correction_started request_id={id:?}");
         let result = get_or_start_server(&mut server, model_path)
-            .and_then(|server| server.correct(&correction.text, cancelled));
+            .and_then(|server| server.correct(&correction.text, engine_timeouts, cancelled));
         let duration_ms = started_at.elapsed().as_millis();
         match &result {
             Ok(_) => log::info!("correction_completed request_id={id:?} duration_ms={duration_ms}"),

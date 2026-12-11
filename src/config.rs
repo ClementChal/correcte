@@ -1,7 +1,9 @@
 use std::{
     fs,
     io::{self, ErrorKind, Write},
+    num::NonZeroU32,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use crate::shortcuts::ShortcutConfig;
@@ -21,6 +23,48 @@ pub(crate) struct Config {
     pub(crate) model_path: Option<PathBuf>,
     #[serde(default)]
     pub(crate) shortcuts: ShortcutConfig,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct EngineTimeouts {
+    pub(crate) startup: Duration,
+    pub(crate) request: Duration,
+}
+
+pub(crate) struct RuntimeSettings {
+    pub(crate) log_level: log::LevelFilter,
+    pub(crate) engine_timeouts: EngineTimeouts,
+}
+
+impl RuntimeSettings {
+    pub(crate) fn load(path: &Path, env_var: impl Fn(&str) -> Option<String>) -> Self {
+        let contents = fs::read_to_string(path).unwrap_or_default();
+        let setting = |name| {
+            env_var(name).or_else(|| {
+                contents.lines().rev().find_map(|line| {
+                    let assignment = line.split('#').next()?;
+                    let (key, value) = assignment.split_once('=')?;
+                    (key.trim() == name).then(|| value.trim().to_owned())
+                })
+            })
+        };
+        let timeout = |name, default_seconds| {
+            let seconds = setting(name)
+                .and_then(|value| value.parse::<NonZeroU32>().ok())
+                .map_or(default_seconds, |seconds| u64::from(seconds.get()));
+            Duration::from_secs(seconds)
+        };
+
+        Self {
+            log_level: setting("CORRECTE_LOG_LEVEL")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(log::LevelFilter::Info),
+            engine_timeouts: EngineTimeouts {
+                startup: timeout("CORRECTE_ENGINE_STARTUP_TIMEOUT_SECS", 45),
+                request: timeout("CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS", 120),
+            },
+        }
+    }
 }
 
 pub(crate) fn config_path(

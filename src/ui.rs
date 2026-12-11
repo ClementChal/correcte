@@ -20,7 +20,7 @@ use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 use crate::{
     activation::ActivationListener,
     clipboard::Clipboard,
-    config::{config_path, load_or_create},
+    config::{EngineTimeouts, config_path, load_or_create},
     correction_worker::{CorrectionReply, CorrectionWorker, WorkerRequest},
     llama_server::CorrectionError,
     model_download::{ModelDownload, default_model_path, downloaded_model_exists},
@@ -31,13 +31,16 @@ use crate::{
 
 slint::include_modules!();
 
-#[derive(Default)]
 struct Runtime {
     correction: Option<(CorrectionWorker, Receiver<CorrectionReply>)>,
     download: Option<ModelDownload>,
+    engine_timeouts: EngineTimeouts,
 }
 
-pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::PlatformError> {
+pub(crate) fn run(
+    activation_listener: ActivationListener,
+    engine_timeouts: EngineTimeouts,
+) -> Result<(), slint::PlatformError> {
     let started_at = Instant::now();
     let initial_placement = InitialPlacement::capture();
     let terminating = Arc::new(AtomicBool::new(false));
@@ -82,7 +85,11 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
     editor.set_copy_all_shortcut(shortcuts.copy_all);
     editor.set_close_shortcut(shortcuts.close);
 
-    let runtime = Rc::new(RefCell::new(Runtime::default()));
+    let runtime = Rc::new(RefCell::new(Runtime {
+        correction: None,
+        download: None,
+        engine_timeouts,
+    }));
     let send_correction = match config {
         Err(status) => Err(status.to_owned()),
         Ok(config) => match config.model_path {
@@ -178,10 +185,11 @@ fn start_correction_worker(
     runtime: &mut Runtime,
     path: PathBuf,
 ) -> Result<Sender<WorkerRequest>, String> {
-    let (worker, results) = CorrectionWorker::start(path).map_err(|error| {
-        log::error!("correction_worker_start_failed error={:?}", error.kind());
-        format!("Impossible de démarrer le traitement de correction ({error}).")
-    })?;
+    let (worker, results) =
+        CorrectionWorker::start(path, runtime.engine_timeouts).map_err(|error| {
+            log::error!("correction_worker_start_failed error={:?}", error.kind());
+            format!("Impossible de démarrer le traitement de correction ({error}).")
+        })?;
     let requests = worker.requests.clone();
     runtime.correction = Some((worker, results));
     Ok(requests)

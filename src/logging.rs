@@ -27,25 +27,22 @@ impl Drop for Logging {
     }
 }
 
-pub(crate) fn init() -> Option<Logging> {
+pub(crate) fn init(level: log::LevelFilter) -> Option<Logging> {
     let Some(directory) = log_directory() else {
         eprintln!("Journal local indisponible : aucun dossier utilisateur.");
         return None;
     };
-    match start_in(&directory) {
-        Ok(logging) => logging,
-        Err(error) => {
-            eprintln!("Journal local indisponible ({error}).");
-            None
-        }
-    }
+    start_in(&directory, level).unwrap_or_else(|error| {
+        eprintln!("Journal local indisponible ({error}).");
+        None
+    })
 }
 
-fn start_in(directory: &Path) -> Result<Option<Logging>, Box<dyn Error>> {
+fn start_in(directory: &Path, level: log::LevelFilter) -> Result<Option<Logging>, Box<dyn Error>> {
     let Some(lock) = claim_log_directory(directory)? else {
         return Ok(None);
     };
-    let logger = Logger::try_with_str("off,correcte=info")?
+    let logger = Logger::try_with_str(format!("off,correcte={level}"))?
         .log_to_writer(Box::new(file_writer(directory)?))
         .start()?;
     Ok(Some(Logging {

@@ -1,5 +1,44 @@
-use super::{Config, config_path, load_or_create};
-use std::{fs, io::ErrorKind, path::Path};
+use super::{Config, RuntimeSettings, config_path, load_or_create};
+use std::{fs, io::ErrorKind, path::Path, time::Duration};
+
+#[test]
+fn loads_local_settings_and_prefers_process_environment() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let path = temp.path().join(".env");
+    fs::write(
+        &path,
+        "# Local overrides\nCORRECTE_LOG_LEVEL=debug\nCORRECTE_ENGINE_STARTUP_TIMEOUT_SECS=70\nCORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=180\n",
+    )
+    .expect("write local settings");
+
+    let settings = RuntimeSettings::load(&path, |name| {
+        (name == "CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS").then(|| "200".to_owned())
+    });
+
+    assert_eq!(settings.log_level, log::LevelFilter::Debug);
+    assert_eq!(settings.engine_timeouts.startup, Duration::from_secs(70));
+    assert_eq!(settings.engine_timeouts.request, Duration::from_secs(200));
+}
+
+#[test]
+fn missing_or_invalid_local_settings_keep_the_defaults() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let path = temp.path().join(".env");
+    let assert_defaults = || {
+        let settings = RuntimeSettings::load(&path, |_| None);
+        assert_eq!(settings.log_level, log::LevelFilter::Info);
+        assert_eq!(settings.engine_timeouts.startup, Duration::from_secs(45));
+        assert_eq!(settings.engine_timeouts.request, Duration::from_secs(120));
+    };
+
+    assert_defaults();
+    fs::write(
+        &path,
+        "CORRECTE_LOG_LEVEL=invalid\nCORRECTE_ENGINE_STARTUP_TIMEOUT_SECS=0\nCORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=-1\n",
+    )
+    .expect("write invalid settings");
+    assert_defaults();
+}
 
 #[test]
 fn shortcut_overrides_keep_the_other_defaults() {

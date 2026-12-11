@@ -6,6 +6,7 @@ target/
 rustc-ice-*.txt
 
 # Local project files
+/.env
 /.idea/
 /.codegraph/
 /.archify/

@@ -11,9 +11,9 @@ use std::{
 use nix::sys::memfd::{MFdFlags, memfd_create};
 use serde::Deserialize;
 
+use crate::config::EngineTimeouts;
+
 const SYSTEM_PROMPT: &str = include_str!("prompts/strict.fr.md");
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(45);
-const REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 pub(crate) struct LlamaServer {
@@ -86,6 +86,7 @@ impl LlamaServer {
     pub(crate) fn correct(
         &mut self,
         text: &str,
+        timeouts: EngineTimeouts,
         cancelled: &AtomicBool,
     ) -> Result<String, CorrectionError> {
         let socket = self.socket();
@@ -98,9 +99,9 @@ impl LlamaServer {
                 None => Ok(()),
             }
         };
-        wait_until_ready(&socket, STARTUP_TIMEOUT, &mut check)?;
+        wait_until_ready(&socket, timeouts.startup, &mut check)?;
         log::info!("engine_ready");
-        request_correction(&socket, text, REQUEST_TIMEOUT, &mut check)
+        request_correction(&socket, text, timeouts.request, &mut check)
     }
 }
 

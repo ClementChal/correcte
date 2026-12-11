@@ -30,6 +30,16 @@ cargo test --locked
 
 Run `./target/debug/correcte` to try the editor. For local correction with a development build, put a `llama-server` executable with Unix socket support on the application's `PATH`.
 
+Correcte reads an optional `.env` from the directory it is launched in. Git ignores the file at the project root. Use these settings to override the defaults shown below:
+
+```dotenv
+CORRECTE_LOG_LEVEL=info
+CORRECTE_ENGINE_STARTUP_TIMEOUT_SECS=45
+CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=120
+```
+
+Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and positive whole seconds for each timeout. Exported variables take precedence over `.env`. Missing or invalid values use the defaults. Restart Correcte to apply changes.
+
 See the [build and test guide](packaging/README.md) to create the `.deb`, run the automated smoke tests, and validate the desktop workflow in an isolated GNOME/X11 VM.
 
 ## Keyboard shortcuts
