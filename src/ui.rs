@@ -3,12 +3,12 @@ use std::{
     env,
     error::Error,
     io::ErrorKind,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::Sender,
+        mpsc::{Receiver, Sender},
     },
     time::{Duration, Instant},
 };
@@ -21,14 +21,21 @@ use crate::{
     activation::ActivationListener,
     clipboard::Clipboard,
     config::{config_path, load_or_create},
-    correction_worker::{CorrectionWorker, WorkerRequest},
+    correction_worker::{CorrectionReply, CorrectionWorker, WorkerRequest},
     llama_server::CorrectionError,
+    model_download::{ModelDownload, default_model_path, downloaded_model_exists},
     session::{Completion, RequestId, Session},
     shortcuts::ShortcutBindings,
     window_placement::{InitialPlacement, x11_window_id},
 };
 
 slint::include_modules!();
+
+#[derive(Default)]
+struct Runtime {
+    correction: Option<(CorrectionWorker, Receiver<CorrectionReply>)>,
+    download: Option<ModelDownload>,
+}
 
 pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::PlatformError> {
     let started_at = Instant::now();
@@ -75,25 +82,28 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
     editor.set_copy_all_shortcut(shortcuts.copy_all);
     editor.set_close_shortcut(shortcuts.close);
 
-    let worker = config
-        .and_then(|config| {
-            config
-                .model_path
-                .ok_or("Renseigne model_path dans config.toml puis relance Correcte.")
-        })
-        .map_err(str::to_owned)
-        .and_then(|path| {
-            CorrectionWorker::start(path).map_err(|error| {
-                log::error!("correction_worker_start_failed error={:?}", error.kind());
-                format!("Impossible de démarrer le traitement de correction ({error}).")
-            })
-        });
-    let (worker, results, send_correction) = match worker {
-        Ok((worker, results)) => {
-            let sender = worker.requests.clone();
-            (Some(worker), Some(results), Ok(sender))
-        }
-        Err(error) => (None, None, Err(error)),
+    let runtime = Rc::new(RefCell::new(Runtime::default()));
+    let send_correction = match config {
+        Err(status) => Err(status.to_owned()),
+        Ok(config) => match config.model_path {
+            Some(path) => start_correction_worker(&mut runtime.borrow_mut(), path),
+            None => {
+                let data_home = env::var_os("XDG_DATA_HOME");
+                match default_model_path(
+                    data_home.as_deref().map(Path::new),
+                    home.as_deref().map(Path::new),
+                ) {
+                    Some(path) if downloaded_model_exists(&path) => {
+                        start_correction_worker(&mut runtime.borrow_mut(), path)
+                    }
+                    Some(path) => {
+                        connect_model_download(&editor, Rc::clone(&runtime), path);
+                        Err("Télécharge le modèle pour lancer une correction.".to_owned())
+                    }
+                    None => Err("Impossible de trouver le dossier des modèles.".to_owned()),
+                }
+            }
+        },
     };
 
     connect_editing(&editor, &session);
@@ -109,6 +119,7 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
 
     let timer = Timer::default();
     let editor_ref = editor.as_weak();
+    let timer_runtime = Rc::clone(&runtime);
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         if terminating.load(Ordering::Relaxed) {
             let _ = slint::quit_event_loop();
@@ -128,7 +139,9 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
             Ok(false) => {}
             Err(error) => log::warn!("activation_receive_failed error={:?}", error.kind()),
         }
-        if let Some(results) = &results {
+        let mut runtime = timer_runtime.borrow_mut();
+        update_model_download(&editor, &session, &mut runtime);
+        if let Some((_, results)) = &runtime.correction {
             match results.try_recv() {
                 Ok((id, result)) => finish_correction(&editor, &session, id, result),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -149,12 +162,98 @@ pub(crate) fn run(activation_listener: ActivationListener) -> Result<(), slint::
     editor.invoke_focus_editor();
     let result = editor.run();
     drop(timer);
-    if let Some(worker) = worker
+    let mut runtime = runtime.borrow_mut();
+    if let Some(download) = runtime.download.take() {
+        download.cancel();
+    }
+    if let Some((worker, _)) = runtime.correction.take()
         && worker.shutdown().is_err()
     {
         log::error!("correction_worker_panicked");
     }
     result
+}
+
+fn start_correction_worker(
+    runtime: &mut Runtime,
+    path: PathBuf,
+) -> Result<Sender<WorkerRequest>, String> {
+    let (worker, results) = CorrectionWorker::start(path).map_err(|error| {
+        log::error!("correction_worker_start_failed error={:?}", error.kind());
+        format!("Impossible de démarrer le traitement de correction ({error}).")
+    })?;
+    let requests = worker.requests.clone();
+    runtime.correction = Some((worker, results));
+    Ok(requests)
+}
+
+fn connect_model_download(editor: &Editor, runtime: Rc<RefCell<Runtime>>, destination: PathBuf) {
+    editor.set_model_setup_required(true);
+    editor.set_model_status("Télécharge Qwen 2.5 3B (2,1 Go) pour commencer.".into());
+    let editor_ref = editor.as_weak();
+    editor.on_download_model(move || {
+        let Some(editor) = editor_ref.upgrade() else {
+            return;
+        };
+        let mut runtime = runtime.borrow_mut();
+        if runtime.download.is_some() {
+            return;
+        }
+        match ModelDownload::start(destination.clone()) {
+            Ok(download) => {
+                runtime.download = Some(download);
+                log::info!("model_download_started");
+                editor.set_download_progress(0.0);
+                editor.set_downloading_model(true);
+                editor.set_model_status("Téléchargement du modèle…".into());
+            }
+            Err(error) => {
+                log::warn!(
+                    "model_download_failed error=worker_start kind={:?}",
+                    error.kind()
+                );
+                editor.set_model_status("Impossible de lancer le téléchargement. Réessaie.".into());
+            }
+        }
+    });
+}
+
+fn update_model_download(editor: &Editor, session: &Rc<RefCell<Session>>, runtime: &mut Runtime) {
+    let Some(download) = &runtime.download else {
+        return;
+    };
+    let progress = download.progress();
+    editor.set_download_progress(progress);
+    if progress >= 1.0 {
+        editor.set_model_status("Vérification du modèle…".into());
+    }
+    if !download.is_finished() {
+        return;
+    }
+    let Some(download) = runtime.download.take() else {
+        return;
+    };
+    editor.set_downloading_model(false);
+    match download.finish() {
+        Ok(path) => {
+            log::info!("model_download_completed");
+            let requests = start_correction_worker(runtime, path);
+            match &requests {
+                Ok(requests) => {
+                    let _ = requests.send(WorkerRequest::Preload);
+                    editor.set_status("Modèle prêt. Tu peux lancer une correction.".into());
+                }
+                Err(status) => editor.set_status(status.as_str().into()),
+            }
+            connect_correction(editor, session, requests);
+            editor.set_model_setup_required(false);
+            editor.invoke_focus_editor();
+        }
+        Err(error) => {
+            log::warn!("model_download_failed error={}", error.category());
+            editor.set_model_status(error.message().into());
+        }
+    }
 }
 
 fn load_clipboard(editor: &Editor, session: &RefCell<Session>, clipboard: &RefCell<Clipboard>) {

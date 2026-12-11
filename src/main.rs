@@ -4,6 +4,7 @@ mod config;
 mod correction_worker;
 mod llama_server;
 mod logging;
+mod model_download;
 mod session;
 mod shortcuts;
 mod ui;

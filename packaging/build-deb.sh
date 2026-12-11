@@ -78,7 +78,7 @@ Architecture: amd64
 Maintainer: $maintainer
 Section: text
 Priority: optional
-Depends: ${dependencies#shlibs:Depends=}, curl, libx11-6, libx11-xcb1, libxcursor1, libxkbcommon-x11-0
+Depends: ${dependencies#shlibs:Depends=}, ca-certificates, curl, libx11-6, libx11-xcb1, libxcursor1, libxkbcommon-x11-0
 Description: Correct clipboard text locally
  Correcte opens a keyboard-driven editor and corrects text with a local GGUF model.
 EOF

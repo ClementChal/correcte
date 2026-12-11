@@ -6,7 +6,7 @@ use std::{
 
 use crate::shortcuts::ShortcutConfig;
 
-const DEFAULT_CONFIG: &str = r#"# Set this to the absolute path of your GGUF model.
+const DEFAULT_CONFIG: &str = r#"# Set this to use a specific local GGUF model.
 # model_path = "/path/to/model.gguf"
 
 # Optional window shortcuts
