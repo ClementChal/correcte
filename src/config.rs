@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use crate::shortcuts::ShortcutConfig;
+use crate::correction::EngineTimeouts;
 
 const DEFAULT_CONFIG: &str = r#"# Set this to use a specific local GGUF model.
 # model_path = "/path/to/model.gguf"
@@ -29,10 +29,12 @@ pub(crate) struct Config {
     pub(crate) shortcuts: ShortcutConfig,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct EngineTimeouts {
-    pub(crate) startup: Duration,
-    pub(crate) request: Duration,
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShortcutConfig {
+    pub(crate) correct: Option<String>,
+    pub(crate) copy_all: Option<String>,
+    pub(crate) close: Option<String>,
 }
 
 pub(crate) struct RuntimeSettings {
@@ -52,20 +54,28 @@ impl RuntimeSettings {
                 })
             })
         };
-        let timeout = |name, default_seconds| {
-            let seconds = setting(name)
+        let timeout = |name, default| {
+            setting(name)
                 .and_then(|value| value.parse::<NonZeroU32>().ok())
-                .map_or(default_seconds, |seconds| u64::from(seconds.get()));
-            Duration::from_secs(seconds)
+                .map_or(default, |seconds| {
+                    Duration::from_secs(u64::from(seconds.get()))
+                })
         };
+        let default_timeouts = EngineTimeouts::default();
 
         Self {
             log_level: setting("CORRECTE_LOG_LEVEL")
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(log::LevelFilter::Info),
             engine_timeouts: EngineTimeouts {
-                startup: timeout("CORRECTE_ENGINE_STARTUP_TIMEOUT_SECS", 45),
-                request: timeout("CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS", 120),
+                startup: timeout(
+                    "CORRECTE_ENGINE_STARTUP_TIMEOUT_SECS",
+                    default_timeouts.startup,
+                ),
+                request: timeout(
+                    "CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS",
+                    default_timeouts.request,
+                ),
             },
         }
     }

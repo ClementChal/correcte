@@ -1,10 +1,10 @@
 #[derive(Default)]
-pub(crate) struct Clipboard {
+pub(super) struct Clipboard {
     handle: Option<arboard::Clipboard>,
 }
 
 impl Clipboard {
-    pub(crate) fn read_text(&mut self) -> Result<Option<String>, arboard::Error> {
+    pub(super) fn read_text(&mut self) -> Result<Option<String>, arboard::Error> {
         match self.handle()?.get_text() {
             Ok(text) => Ok(Some(text)),
             Err(arboard::Error::ContentNotAvailable) => Ok(None),
@@ -12,7 +12,7 @@ impl Clipboard {
         }
     }
 
-    pub(crate) fn write_text(&mut self, text: &str) -> Result<(), arboard::Error> {
+    pub(super) fn write_text(&mut self, text: &str) -> Result<(), arboard::Error> {
         self.handle()?.set_text(text)
     }
 

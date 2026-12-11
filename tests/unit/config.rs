@@ -41,43 +41,6 @@ fn missing_or_invalid_local_settings_keep_the_defaults() {
 }
 
 #[test]
-fn shortcut_overrides_keep_the_other_defaults() {
-    let defaults = toml::from_str::<Config>("").expect("empty config is valid");
-    let customized = toml::from_str::<Config>("[shortcuts]\ncopy_all = 'Control+Shift+Y'")
-        .expect("custom shortcuts are valid TOML");
-    let defaults = defaults
-        .shortcuts
-        .bindings()
-        .expect("valid default bindings");
-    let customized = customized
-        .shortcuts
-        .bindings()
-        .expect("valid custom bindings");
-
-    assert_eq!(customized.correct, defaults.correct);
-    assert_eq!(customized.close, defaults.close);
-    assert_eq!(
-        customized.copy_all,
-        slint::Keys::from_parts(["Control", "Shift", "Y"]).expect("valid shortcut")
-    );
-}
-
-#[test]
-fn rejects_conflicting_shortcuts_and_preserves_builtin_editing_keys() {
-    for settings in [
-        "copy_all = 'Control+W'",
-        "copy_all = 'Control+C'",
-        "correct = 'Return'",
-        "close = 'W'",
-        "close = 'Control+Unknown'",
-    ] {
-        let config = toml::from_str::<Config>(&format!("[shortcuts]\n{settings}"))
-            .expect("shortcut config is valid TOML");
-        assert!(config.shortcuts.bindings().is_err(), "{settings}");
-    }
-}
-
-#[test]
 fn parses_model_path_without_system_prompt() {
     let toml_text = r#"
 model_path = "/tmp/modele.gguf"
@@ -103,7 +66,10 @@ fn reads_language_alongside_existing_preferences() {
         config.model_path.as_deref(),
         Some(Path::new("/tmp/model.gguf"))
     );
-    assert!(config.shortcuts.bindings().is_ok());
+    assert_eq!(
+        config.shortcuts.copy_all.as_deref(),
+        Some("Control+Shift+Y")
+    );
 }
 
 #[test]

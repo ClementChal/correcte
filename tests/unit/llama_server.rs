@@ -10,7 +10,7 @@ use std::{
 use serde_json::Value;
 
 use super::{CorrectionError, request_correction, wait_until_ready};
-use crate::i18n::Language;
+use crate::{correction::prompt_for, i18n::Language};
 
 fn read_request(stream: &UnixStream) -> (String, Vec<u8>) {
     stream
@@ -79,19 +79,19 @@ fn waits_for_model_and_sends_prompt_separately_from_text() {
     let languages = [
         (
             Language::English,
-            include_str!("../../src/prompts/strict.en.md"),
+            include_str!("../../src/correction/prompts/strict.en.md"),
         ),
         (
             Language::French,
-            include_str!("../../src/prompts/strict.fr.md"),
+            include_str!("../../src/correction/prompts/strict.fr.md"),
         ),
         (
             Language::Spanish,
-            include_str!("../../src/prompts/strict.es.md"),
+            include_str!("../../src/correction/prompts/strict.es.md"),
         ),
         (
             Language::German,
-            include_str!("../../src/prompts/strict.de.md"),
+            include_str!("../../src/correction/prompts/strict.de.md"),
         ),
     ];
     with_server(
@@ -132,7 +132,7 @@ fn waits_for_model_and_sends_prompt_separately_from_text() {
                 assert_eq!(
                     request_correction(
                         socket,
-                        language.prompt(),
+                        prompt_for(language),
                         text,
                         Duration::from_secs(2),
                         &mut check
@@ -165,7 +165,7 @@ fn rejects_http_errors_invalid_json_and_truncated_results() {
             |socket| {
                 let error = request_correction(
                     socket,
-                    Language::English.prompt(),
+                    prompt_for(Language::English),
                     "Texte original",
                     Duration::from_secs(2),
                     &mut || Ok(()),
@@ -193,7 +193,7 @@ fn times_out_when_server_never_replies() {
         |socket| {
             let error = request_correction(
                 socket,
-                Language::English.prompt(),
+                prompt_for(Language::English),
                 "Texte original",
                 Duration::from_millis(100),
                 &mut || Ok(()),
@@ -218,7 +218,7 @@ fn cancellation_closes_an_active_request() {
         |socket| {
             let result = request_correction(
                 socket,
-                Language::English.prompt(),
+                prompt_for(Language::English),
                 "Texte original",
                 Duration::from_secs(2),
                 &mut || {

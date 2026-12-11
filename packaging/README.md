@@ -77,7 +77,7 @@ from pathlib import Path
 
 print(json.dumps({
     "messages": [
-        {"role": "system", "content": Path("src/prompts/strict.en.md").read_text(encoding="utf-8")},
+        {"role": "system", "content": Path("src/correction/prompts/strict.en.md").read_text(encoding="utf-8")},
         {"role": "user", "content": "She have a dog."},
     ],
     "stream": False,

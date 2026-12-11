@@ -1,48 +1,47 @@
 use slint::Keys;
 
+use crate::config::ShortcutConfig;
+
 const DEFAULT_CORRECT_SHORTCUT: &str = "Control+Return";
 const DEFAULT_COPY_ALL_SHORTCUT: &str = "Control+Shift+C";
 const DEFAULT_CLOSE_SHORTCUT: &str = "Control+W";
 
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ShortcutConfig {
-    correct: Option<String>,
-    copy_all: Option<String>,
-    close: Option<String>,
-}
-
 #[derive(Debug)]
-pub(crate) struct ShortcutBindings {
-    pub(crate) correct: Keys,
-    pub(crate) copy_all: Keys,
-    pub(crate) close: Keys,
+pub(super) struct ShortcutBindings {
+    pub(super) correct: Keys,
+    pub(super) copy_all: Keys,
+    pub(super) close: Keys,
 }
 
 impl Default for ShortcutBindings {
     fn default() -> Self {
-        ShortcutConfig::default()
-            .bindings()
+        Self::from_config(&ShortcutConfig::default())
             .expect("built-in keyboard shortcuts must be valid and distinct")
     }
 }
 
-impl ShortcutConfig {
-    pub(crate) fn bindings(&self) -> Result<ShortcutBindings, &'static str> {
-        let correct = parse_shortcut(self.correct.as_deref().unwrap_or(DEFAULT_CORRECT_SHORTCUT))
-            .ok_or("shortcuts.correct")?;
+impl ShortcutBindings {
+    pub(super) fn from_config(config: &ShortcutConfig) -> Result<Self, &'static str> {
+        let correct = parse_shortcut(
+            config
+                .correct
+                .as_deref()
+                .unwrap_or(DEFAULT_CORRECT_SHORTCUT),
+        )
+        .ok_or("shortcuts.correct")?;
         let copy_all = parse_shortcut(
-            self.copy_all
+            config
+                .copy_all
                 .as_deref()
                 .unwrap_or(DEFAULT_COPY_ALL_SHORTCUT),
         )
         .ok_or("shortcuts.copy_all")?;
-        let close = parse_shortcut(self.close.as_deref().unwrap_or(DEFAULT_CLOSE_SHORTCUT))
+        let close = parse_shortcut(config.close.as_deref().unwrap_or(DEFAULT_CLOSE_SHORTCUT))
             .ok_or("shortcuts.close")?;
         if correct == copy_all || correct == close || copy_all == close {
             return Err("[shortcuts]");
         }
-        Ok(ShortcutBindings {
+        Ok(Self {
             correct,
             copy_all,
             close,
@@ -82,3 +81,7 @@ fn parse_shortcut(value: &str) -> Option<Keys> {
     }
     Keys::from_parts(parts).ok()
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/shortcuts.rs"]
+mod tests;

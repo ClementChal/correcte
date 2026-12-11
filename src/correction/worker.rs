@@ -10,10 +10,11 @@ use std::{
     time::Instant,
 };
 
-use crate::{
-    config::EngineTimeouts,
+use crate::session::{Correction, RequestId};
+
+use super::{
+    EngineTimeouts,
     llama_server::{CorrectionError, LlamaServer},
-    session::{Correction, RequestId},
 };
 
 pub(crate) type CorrectionReply = (RequestId, Result<String, CorrectionError>);

@@ -1,6 +1,6 @@
 use std::io::ErrorKind;
 
-use crate::{i18n::Localizer, llama_server::CorrectionError, model_download::DownloadError};
+use crate::{correction::CorrectionError, i18n::Localizer, model_download::DownloadError};
 
 pub(super) fn download_error(error: DownloadError, localizer: &Localizer) -> String {
     localizer.text(match error {

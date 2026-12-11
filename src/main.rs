@@ -1,15 +1,11 @@
 mod activation;
-mod clipboard;
 mod config;
-mod correction_worker;
+mod correction;
 mod i18n;
-mod llama_server;
 mod logging;
 mod model_download;
 mod session;
-mod shortcuts;
 mod ui;
-mod window_placement;
 
 use std::{env, path::Path, time::Instant};
 
@@ -50,7 +46,7 @@ fn main() -> Result<(), slint::PlatformError> {
         config,
         settings.engine_timeouts,
         localizer,
-        language.prompt(),
+        correction::prompt_for(language),
     );
     if result.is_err() {
         log::error!("application_failed error=platform");

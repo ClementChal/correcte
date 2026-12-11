@@ -54,19 +54,10 @@ impl Language {
 
     fn catalog(self) -> &'static str {
         match self {
-            Self::English => include_str!("i18n/en.ftl"),
-            Self::French => include_str!("i18n/fr.ftl"),
-            Self::Spanish => include_str!("i18n/es.ftl"),
-            Self::German => include_str!("i18n/de.ftl"),
-        }
-    }
-
-    pub(crate) fn prompt(self) -> &'static str {
-        match self {
-            Self::English => include_str!("prompts/strict.en.md"),
-            Self::French => include_str!("prompts/strict.fr.md"),
-            Self::Spanish => include_str!("prompts/strict.es.md"),
-            Self::German => include_str!("prompts/strict.de.md"),
+            Self::English => include_str!("en.ftl"),
+            Self::French => include_str!("fr.ftl"),
+            Self::Spanish => include_str!("es.ftl"),
+            Self::German => include_str!("de.ftl"),
         }
     }
 }
@@ -116,5 +107,5 @@ impl Localizer {
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/i18n.rs"]
+#[path = "../../tests/unit/i18n.rs"]
 mod tests;

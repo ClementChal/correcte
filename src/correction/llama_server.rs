@@ -11,17 +11,17 @@ use std::{
 use nix::sys::memfd::{MFdFlags, memfd_create};
 use serde::Deserialize;
 
-use crate::config::EngineTimeouts;
+use super::EngineTimeouts;
 
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
-pub(crate) struct LlamaServer {
+pub(super) struct LlamaServer {
     child: Child,
     socket_directory: tempfile::TempDir,
 }
 
 impl LlamaServer {
-    pub(crate) fn start(model_path: &Path) -> Result<Self, CorrectionError> {
+    pub(super) fn start(model_path: &Path) -> Result<Self, CorrectionError> {
         if !model_path.is_absolute() || !model_path.is_file() {
             return Err(CorrectionError::InvalidModelPath);
         }
@@ -76,13 +76,13 @@ impl LlamaServer {
         self.socket_directory.path().join("llama.sock")
     }
 
-    pub(crate) fn exit_status(&mut self) -> Result<Option<ExitStatus>, CorrectionError> {
+    pub(super) fn exit_status(&mut self) -> Result<Option<ExitStatus>, CorrectionError> {
         self.child
             .try_wait()
             .map_err(CorrectionError::MonitorServer)
     }
 
-    pub(crate) fn correct(
+    pub(super) fn correct(
         &mut self,
         prompt: &str,
         text: &str,
@@ -161,7 +161,7 @@ impl CorrectionError {
         }
     }
 
-    pub(crate) fn can_reuse_server(&self) -> bool {
+    pub(super) fn can_reuse_server(&self) -> bool {
         matches!(
             self,
             Self::Http | Self::InvalidResponse | Self::IncompleteResponse
@@ -354,5 +354,5 @@ struct Message {
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/llama_server.rs"]
+#[path = "../../tests/unit/llama_server.rs"]
 mod tests;

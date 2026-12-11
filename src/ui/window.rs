@@ -1,3 +1,6 @@
+use std::error::Error;
+
+use i_slint_backend_winit::WinitWindowAccessor;
 use i_slint_backend_winit::winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     monitor::MonitorHandle,
@@ -6,7 +9,7 @@ use i_slint_backend_winit::winit::{
 };
 use x11rb::{
     connection::Connection,
-    protocol::xproto::{AtomEnum, ConnectionExt},
+    protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,18 +55,18 @@ impl Rectangle {
     }
 }
 
-pub(crate) struct InitialPlacement {
+pub(super) struct InitialPlacement {
     active_window: Option<Rectangle>,
 }
 
 impl InitialPlacement {
-    pub(crate) fn capture() -> Self {
+    pub(super) fn capture() -> Self {
         Self {
             active_window: active_window_bounds(),
         }
     }
 
-    pub(crate) fn center_window(self, window: &Window) {
+    pub(super) fn center_window(self, window: &Window) {
         let target = self
             .active_window
             .and_then(|active| {
@@ -129,7 +132,31 @@ fn x11_screen_bounds() -> Option<Rectangle> {
     ))
 }
 
-pub(crate) fn x11_window_id(window: &Window) -> Option<u32> {
+pub(super) fn activate_window(window: &slint::Window) -> Result<(), Box<dyn Error>> {
+    let window = window
+        .with_winit_window(x11_window_id)
+        .flatten()
+        .ok_or("Fenêtre X11 indisponible.")?;
+    let (connection, _) = x11rb::connect(None)?;
+    let root = connection.get_geometry(window)?.reply()?.root;
+    let atom = connection
+        .intern_atom(false, b"_NET_ACTIVE_WINDOW")?
+        .reply()?
+        .atom;
+    // EWMH source 2 identifies activation requested directly by the user.
+    let event = ClientMessageEvent::new(32, window, atom, [2, x11rb::CURRENT_TIME, 0, 0, 0]);
+    connection
+        .send_event(
+            false,
+            root,
+            EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT,
+            event,
+        )?
+        .check()?;
+    Ok(())
+}
+
+fn x11_window_id(window: &Window) -> Option<u32> {
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
@@ -163,5 +190,5 @@ fn centered_position(monitor: Rectangle, size: PhysicalSize<u32>) -> PhysicalPos
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/window_placement.rs"]
+#[path = "../../tests/unit/window_placement.rs"]
 mod tests;
