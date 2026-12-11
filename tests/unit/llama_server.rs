@@ -9,7 +9,8 @@ use std::{
 
 use serde_json::Value;
 
-use super::{CorrectionError, SYSTEM_PROMPT, request_correction, wait_until_ready};
+use super::{CorrectionError, request_correction, wait_until_ready};
+use crate::i18n::Language;
 
 fn read_request(stream: &UnixStream) -> (String, Vec<u8>) {
     stream
@@ -75,6 +76,24 @@ fn accept(listener: &UnixListener) -> UnixStream {
 #[test]
 fn waits_for_model_and_sends_prompt_separately_from_text() {
     let text = "Elle a vus.\nÇa va ?";
+    let languages = [
+        (
+            Language::English,
+            include_str!("../../src/prompts/strict.en.md"),
+        ),
+        (
+            Language::French,
+            include_str!("../../src/prompts/strict.fr.md"),
+        ),
+        (
+            Language::Spanish,
+            include_str!("../../src/prompts/strict.es.md"),
+        ),
+        (
+            Language::German,
+            include_str!("../../src/prompts/strict.de.md"),
+        ),
+    ];
     with_server(
         |listener| {
             for (status, body) in [
@@ -85,30 +104,43 @@ fn waits_for_model_and_sends_prompt_separately_from_text() {
                 assert!(read_request(&stream).0.starts_with("GET /health "));
                 respond(stream, status, body);
             }
-            let stream = accept(&listener);
-            let (request, body) = read_request(&stream);
-            assert!(request.starts_with("POST /v1/chat/completions "));
-            let request: Value = serde_json::from_slice(&body).expect("request JSON");
-            assert_eq!(request["messages"][0]["role"], "system");
-            assert_eq!(request["messages"][0]["content"], SYSTEM_PROMPT);
-            assert_eq!(request["messages"][1]["role"], "user");
-            assert_eq!(request["messages"][1]["content"], text);
-            assert_eq!(request["stream"], false);
-            respond(
-                stream,
-                "200 OK",
-                r#"{"choices":[{"finish_reason":"stop","message":{"content":"Elle a vu.\nÇa va ?"}}]}"#,
-            );
+            for (language, expected_prompt) in languages {
+                let stream = accept(&listener);
+                let (request, body) = read_request(&stream);
+                assert!(request.starts_with("POST /v1/chat/completions "));
+                let request: Value = serde_json::from_slice(&body).expect("request JSON");
+                assert_eq!(request["messages"][0]["role"], "system");
+                assert_eq!(
+                    request["messages"][0]["content"], expected_prompt,
+                    "{language:?}"
+                );
+                assert_eq!(request["messages"][1]["role"], "user");
+                assert_eq!(request["messages"][1]["content"], text);
+                assert_eq!(request["stream"], false);
+                respond(
+                    stream,
+                    "200 OK",
+                    r#"{"choices":[{"finish_reason":"stop","message":{"content":"Elle a vu.\nÇa va ?"}}]}"#,
+                );
+            }
         },
         |socket| {
             let mut check = || Ok(());
             wait_until_ready(socket, Duration::from_secs(2), &mut check)
                 .expect("ready after retry");
-            assert_eq!(
-                request_correction(socket, text, Duration::from_secs(2), &mut check)
+            for (language, _) in languages {
+                assert_eq!(
+                    request_correction(
+                        socket,
+                        language.prompt(),
+                        text,
+                        Duration::from_secs(2),
+                        &mut check
+                    )
                     .expect("complete correction"),
-                "Elle a vu.\nÇa va ?"
-            );
+                    "Elle a vu.\nÇa va ?"
+                );
+            }
         },
     );
 }
@@ -133,6 +165,7 @@ fn rejects_http_errors_invalid_json_and_truncated_results() {
             |socket| {
                 let error = request_correction(
                     socket,
+                    Language::English.prompt(),
                     "Texte original",
                     Duration::from_secs(2),
                     &mut || Ok(()),
@@ -160,6 +193,7 @@ fn times_out_when_server_never_replies() {
         |socket| {
             let error = request_correction(
                 socket,
+                Language::English.prompt(),
                 "Texte original",
                 Duration::from_millis(100),
                 &mut || Ok(()),
@@ -184,6 +218,7 @@ fn cancellation_closes_an_active_request() {
         |socket| {
             let result = request_correction(
                 socket,
+                Language::English.prompt(),
                 "Texte original",
                 Duration::from_secs(2),
                 &mut || {

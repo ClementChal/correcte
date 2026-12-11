@@ -16,6 +16,10 @@ export component Editor inherits Window {
     in property <bool> downloading-model;
     in property <float> download-progress;
     in property <string> model-status;
+    in property <string> download-model-label;
+    in property <string> editor-label;
+    in property <string> correct-label;
+    in property <string> copy-label;
     in property <keys> correct-shortcut;
     in property <keys> copy-all-shortcut;
     in property <keys> close-shortcut;
@@ -77,14 +81,14 @@ export component Editor inherits Window {
                 }
 
                 if !root.downloading-model : Button {
-                    text: "Télécharger le modèle";
+                    text: root.download-model-label;
                     clicked => { root.download-model(); }
                 }
             }
 
             editor := TextEdit {
-                accessible-label: "Texte à corriger";
-                placeholder-text: "Texte à corriger";
+                accessible-label: root.editor-label;
+                placeholder-text: root.editor-label;
                 read-only: root.correcting;
                 vertical-stretch: 1;
                 edited(text) => { root.edit-text(text); }
@@ -95,23 +99,21 @@ export component Editor inherits Window {
                 alignment: start;
 
                 Button {
-                    text: "Corriger (" + root.correct-shortcut.to-string() + ")";
+                    text: root.correct-label;
                     enabled: root.can-correct && !root.model-setup-required;
                     clicked => { root.correct-text(); }
                 }
 
                 Button {
-                    text: "Copier (" + root.copy-all-shortcut.to-string() + ")";
+                    text: root.copy-label;
                     enabled: root.can-copy;
                     clicked => { root.copy-text(); }
                 }
+            }
 
-                Text {
-                    text: root.status;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                }
+            if root.status != "" : Text {
+                text: root.status;
+                wrap: word-wrap;
             }
         }
     }

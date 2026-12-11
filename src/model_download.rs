@@ -106,18 +106,6 @@ impl DownloadError {
             Self::WorkerStopped => "worker_stopped",
         }
     }
-
-    pub(crate) fn message(&self) -> &'static str {
-        match self {
-            Self::Cancelled => "Téléchargement annulé.",
-            Self::Transfer => "Téléchargement impossible. Vérifie la connexion et réessaie.",
-            Self::Integrity => "Le modèle téléchargé est incomplet ou corrompu. Réessaie.",
-            Self::LocalFile => {
-                "Impossible d’enregistrer le modèle. Vérifie l’espace disque et réessaie."
-            }
-            Self::WorkerStopped => "Le téléchargement s’est arrêté. Réessaie.",
-        }
-    }
 }
 
 fn download_model(

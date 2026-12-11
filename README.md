@@ -42,6 +42,12 @@ Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and po
 
 See the [build and test guide](packaging/README.md) to create the `.deb`, run the automated smoke tests, and validate the desktop workflow in an isolated GNOME/X11 VM.
 
+## Language
+
+Correcte uses the first supported language from your system preferences, with English as the fallback. To override it, add `language = "fr"` at the top level of `config.toml`, before `[shortcuts]`, and restart Correcte. Use `en` for English, `fr` for French, `es` for Spanish, `de` for German, or `system` to follow the system preferences.
+
+The setting selects the interface language and the language of the correction instructions. Correcte preserves the language of the text you give it.
+
 ## Keyboard shortcuts
 
 | Default | Action |

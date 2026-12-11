@@ -14,6 +14,8 @@ use flexi_logger::{
     writers::FileLogWriter,
 };
 
+use crate::i18n::Localizer;
+
 const ROTATION_BYTES: u64 = 1024 * 1024;
 
 pub(crate) struct Logging {
@@ -27,13 +29,13 @@ impl Drop for Logging {
     }
 }
 
-pub(crate) fn init(level: log::LevelFilter) -> Option<Logging> {
+pub(crate) fn init(level: log::LevelFilter, localizer: &Localizer) -> Option<Logging> {
     let Some(directory) = log_directory() else {
-        eprintln!("Journal local indisponible : aucun dossier utilisateur.");
+        eprintln!("{}", localizer.text("log-no-directory"));
         return None;
     };
     start_in(&directory, level).unwrap_or_else(|error| {
-        eprintln!("Journal local indisponible ({error}).");
+        eprintln!("{}", localizer.with_arg("log-unavailable", "detail", error));
         None
     })
 }

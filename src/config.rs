@@ -11,6 +11,9 @@ use crate::shortcuts::ShortcutConfig;
 const DEFAULT_CONFIG: &str = r#"# Set this to use a specific local GGUF model.
 # model_path = "/path/to/model.gguf"
 
+# Language for the interface and correction prompt: system, en, fr, es, or de.
+language = "system"
+
 # Optional window shortcuts
 # [shortcuts]
 # correct = "Control+Return"
@@ -20,6 +23,7 @@ const DEFAULT_CONFIG: &str = r#"# Set this to use a specific local GGUF model.
 
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct Config {
+    pub(crate) language: Option<String>,
     pub(crate) model_path: Option<PathBuf>,
     #[serde(default)]
     pub(crate) shortcuts: ShortcutConfig,

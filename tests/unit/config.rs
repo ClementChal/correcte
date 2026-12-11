@@ -89,6 +89,21 @@ model_path = "/tmp/modele.gguf"
         config.model_path.as_deref(),
         Some(Path::new("/tmp/modele.gguf"))
     );
+    assert_eq!(config.language, None);
+}
+
+#[test]
+fn reads_language_alongside_existing_preferences() {
+    let config: Config = toml::from_str(
+        "language = 'de'\nmodel_path = '/tmp/model.gguf'\n[shortcuts]\ncopy_all = 'Control+Shift+Y'\n",
+    )
+    .expect("valid config with a language");
+    assert_eq!(config.language.as_deref(), Some("de"));
+    assert_eq!(
+        config.model_path.as_deref(),
+        Some(Path::new("/tmp/model.gguf"))
+    );
+    assert!(config.shortcuts.bindings().is_ok());
 }
 
 #[test]

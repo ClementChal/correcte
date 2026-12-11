@@ -34,6 +34,7 @@ impl CorrectionWorker {
     pub(crate) fn start(
         model_path: PathBuf,
         engine_timeouts: EngineTimeouts,
+        prompt: &'static str,
     ) -> io::Result<(Self, Receiver<CorrectionReply>)> {
         let (requests, queued) = mpsc::channel();
         let (replies, results) = mpsc::channel();
@@ -43,6 +44,7 @@ impl CorrectionWorker {
             run(
                 &model_path,
                 engine_timeouts,
+                prompt,
                 &queued,
                 &replies,
                 &worker_cancelled,
@@ -68,6 +70,7 @@ impl CorrectionWorker {
 fn run(
     model_path: &Path,
     engine_timeouts: EngineTimeouts,
+    prompt: &str,
     requests: &Receiver<WorkerRequest>,
     replies: &Sender<CorrectionReply>,
     cancelled: &AtomicBool,
@@ -90,8 +93,9 @@ fn run(
         let id = correction.id;
         let started_at = Instant::now();
         log::info!("correction_started request_id={id:?}");
-        let result = get_or_start_server(&mut server, model_path)
-            .and_then(|server| server.correct(&correction.text, engine_timeouts, cancelled));
+        let result = get_or_start_server(&mut server, model_path).and_then(|server| {
+            server.correct(prompt, &correction.text, engine_timeouts, cancelled)
+        });
         let duration_ms = started_at.elapsed().as_millis();
         match &result {
             Ok(_) => log::info!("correction_completed request_id={id:?} duration_ms={duration_ms}"),

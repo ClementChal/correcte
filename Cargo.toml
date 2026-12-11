@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 arboard = { version = "3.6", default-features = false }
 flexi_logger = { version = "0.32", default-features = false }
+fluent-bundle = "0.16"
 # Keep the first-redraw hook on the same backend version as Slint.
 i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 log = "0.4"
@@ -19,6 +20,7 @@ slint = { version = "=1.19.1", default-features = false, features = [
     "compat-1-2",
     "renderer-software",
 ] }
+sys-locale = "0.3.2"
 tempfile = "3.27.0"
 toml = { version = "1.2.3", features = ["serde"] }
 x11rb = "0.13"

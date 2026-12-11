@@ -13,7 +13,6 @@ use serde::Deserialize;
 
 use crate::config::EngineTimeouts;
 
-const SYSTEM_PROMPT: &str = include_str!("prompts/strict.fr.md");
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 pub(crate) struct LlamaServer {
@@ -85,6 +84,7 @@ impl LlamaServer {
 
     pub(crate) fn correct(
         &mut self,
+        prompt: &str,
         text: &str,
         timeouts: EngineTimeouts,
         cancelled: &AtomicBool,
@@ -101,7 +101,7 @@ impl LlamaServer {
         };
         wait_until_ready(&socket, timeouts.startup, &mut check)?;
         log::info!("engine_ready");
-        request_correction(&socket, text, timeouts.request, &mut check)
+        request_correction(&socket, prompt, text, timeouts.request, &mut check)
     }
 }
 
@@ -204,13 +204,14 @@ fn wait_until_ready(
 
 fn request_correction(
     socket: &Path,
+    prompt: &str,
     text: &str,
     timeout: Duration,
     check: &mut impl FnMut() -> Result<(), CorrectionError>,
 ) -> Result<String, CorrectionError> {
     let body = serde_json::json!({
         "messages": [
-            { "role": "system", "content": SYSTEM_PROMPT },
+            { "role": "system", "content": prompt },
             { "role": "user", "content": text }
         ],
         "stream": false,

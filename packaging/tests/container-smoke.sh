@@ -5,7 +5,7 @@ work=$(mktemp -d)
 trap 'kill ${app_pid:-} "$wm_pid" 2>/dev/null || true; cat "$work/openbox.log" "$work/correcte.log" 2>/dev/null || true' EXIT
 export XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state"
 mkdir -p "$XDG_CONFIG_HOME/correcte" "$work/bin"
-printf 'model_path = "/test-model.gguf"\n' > "$XDG_CONFIG_HOME/correcte/config.toml"
+printf 'language = "en"\nmodel_path = "/test-model.gguf"\n' > "$XDG_CONFIG_HOME/correcte/config.toml"
 printf '#!/bin/sh\ntouch "%s/wrong-engine"\nexit 86\n' "$work" > "$work/bin/llama-server"
 chmod 755 "$work/bin/llama-server"
 export PATH="$work/bin:$PATH"

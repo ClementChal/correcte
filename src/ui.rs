@@ -1,8 +1,10 @@
+mod messages;
+
 use std::{
     cell::RefCell,
     env,
     error::Error,
-    io::ErrorKind,
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -20,8 +22,9 @@ use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 use crate::{
     activation::ActivationListener,
     clipboard::Clipboard,
-    config::{EngineTimeouts, config_path, load_or_create},
+    config::{Config, EngineTimeouts},
     correction_worker::{CorrectionReply, CorrectionWorker, WorkerRequest},
+    i18n::Localizer,
     llama_server::CorrectionError,
     model_download::{ModelDownload, default_model_path, downloaded_model_exists},
     session::{Completion, RequestId, Session},
@@ -35,38 +38,36 @@ struct Runtime {
     correction: Option<(CorrectionWorker, Receiver<CorrectionReply>)>,
     download: Option<ModelDownload>,
     engine_timeouts: EngineTimeouts,
+    prompt: &'static str,
 }
 
 pub(crate) fn run(
     activation_listener: ActivationListener,
+    started_at: Instant,
+    config: io::Result<Config>,
     engine_timeouts: EngineTimeouts,
+    localizer: Localizer,
+    prompt: &'static str,
 ) -> Result<(), slint::PlatformError> {
-    let started_at = Instant::now();
     let initial_placement = InitialPlacement::capture();
     let terminating = Arc::new(AtomicBool::new(false));
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&terminating))
-        .map_err(|error| format!("Impossible de préparer l’arrêt de Correcte ({error})."))?;
+        .map_err(|error| localizer.with_arg("shutdown-setup-failed", "detail", error))?;
     let editor = Editor::new()?;
+    let localizer = Rc::new(localizer);
     let clipboard = Rc::new(RefCell::new(Clipboard::default()));
     let session = Rc::new(RefCell::new(Session::default()));
-    load_clipboard(&editor, &session, &clipboard);
+    load_clipboard(&editor, &session, &clipboard, &localizer);
 
-    let xdg_config_home = env::var_os("XDG_CONFIG_HOME");
-    let home = env::var_os("HOME");
-    let config = config_path(
-        xdg_config_home.as_deref().map(Path::new),
-        home.as_deref().map(Path::new),
-    )
-    .and_then(|path| load_or_create(&path))
-    .map_err(|error| {
+    let config = config.map_err(|error| {
         log::warn!("config_failed error={:?}", error.kind());
-        match error.kind() {
-            ErrorKind::InvalidData => "Le fichier config.toml est invalide.",
-            _ => "Impossible de charger ou de créer config.toml.",
-        }
+        localizer.text(match error.kind() {
+            ErrorKind::InvalidData => "config-invalid",
+            _ => "config-unavailable",
+        })
     });
-    if let Err(status) = config {
-        editor.set_status(status.into());
+    if let Err(status) = &config {
+        editor.set_status(status.as_str().into());
     }
     let shortcuts = config.as_ref().map_or_else(
         |_| ShortcutBindings::default(),
@@ -74,12 +75,25 @@ pub(crate) fn run(
             config.shortcuts.bindings().unwrap_or_else(|setting| {
                 log::warn!("shortcut_config_invalid setting={setting}");
                 editor.set_status(
-                    format!("Raccourcis par défaut utilisés. Vérifie {setting} dans config.toml.")
+                    localizer
+                        .with_arg("shortcuts-invalid", "setting", setting)
                         .into(),
                 );
                 ShortcutBindings::default()
             })
         },
+    );
+    editor.set_download_model_label(localizer.text("download-model").into());
+    editor.set_editor_label(localizer.text("text-to-correct").into());
+    editor.set_correct_label(
+        localizer
+            .with_arg("correct-button", "shortcut", &shortcuts.correct)
+            .into(),
+    );
+    editor.set_copy_label(
+        localizer
+            .with_arg("copy-button", "shortcut", &shortcuts.copy_all)
+            .into(),
     );
     editor.set_correct_shortcut(shortcuts.correct);
     editor.set_copy_all_shortcut(shortcuts.copy_all);
@@ -89,25 +103,27 @@ pub(crate) fn run(
         correction: None,
         download: None,
         engine_timeouts,
+        prompt,
     }));
     let send_correction = match config {
-        Err(status) => Err(status.to_owned()),
+        Err(status) => Err(status),
         Ok(config) => match config.model_path {
-            Some(path) => start_correction_worker(&mut runtime.borrow_mut(), path),
+            Some(path) => start_correction_worker(&mut runtime.borrow_mut(), path, &localizer),
             None => {
                 let data_home = env::var_os("XDG_DATA_HOME");
+                let home = env::var_os("HOME");
                 match default_model_path(
                     data_home.as_deref().map(Path::new),
                     home.as_deref().map(Path::new),
                 ) {
                     Some(path) if downloaded_model_exists(&path) => {
-                        start_correction_worker(&mut runtime.borrow_mut(), path)
+                        start_correction_worker(&mut runtime.borrow_mut(), path, &localizer)
                     }
                     Some(path) => {
-                        connect_model_download(&editor, Rc::clone(&runtime), path);
-                        Err("Télécharge le modèle pour lancer une correction.".to_owned())
+                        connect_model_download(&editor, Rc::clone(&runtime), path, &localizer);
+                        Err(localizer.text("model-required"))
                     }
-                    None => Err("Impossible de trouver le dossier des modèles.".to_owned()),
+                    None => Err(localizer.text("model-directory-missing")),
                 }
             }
         },
@@ -120,9 +136,9 @@ pub(crate) fn run(
         started_at,
         initial_placement,
     );
-    connect_correction(&editor, &session, send_correction);
-    connect_copy(&editor, &session, Rc::clone(&clipboard));
-    connect_close(&editor, &session);
+    connect_correction(&editor, &session, send_correction, &localizer);
+    connect_copy(&editor, &session, Rc::clone(&clipboard), &localizer);
+    connect_close(&editor, &session, &localizer);
 
     let timer = Timer::default();
     let editor_ref = editor.as_weak();
@@ -137,7 +153,7 @@ pub(crate) fn run(
         };
         match activation_listener.activation_pending() {
             Ok(true) => {
-                load_clipboard(&editor, &session, &clipboard);
+                load_clipboard(&editor, &session, &clipboard, &localizer);
                 editor.invoke_focus_editor();
                 if let Err(error) = activate_window(&editor) {
                     log::warn!("window_activation_failed error={error}");
@@ -147,10 +163,10 @@ pub(crate) fn run(
             Err(error) => log::warn!("activation_receive_failed error={:?}", error.kind()),
         }
         let mut runtime = timer_runtime.borrow_mut();
-        update_model_download(&editor, &session, &mut runtime);
+        update_model_download(&editor, &session, &mut runtime, &localizer);
         if let Some((_, results)) = &runtime.correction {
             match results.try_recv() {
-                Ok((id, result)) => finish_correction(&editor, &session, id, result),
+                Ok((id, result)) => finish_correction(&editor, &session, id, result, &localizer),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     let id = session.borrow().active_request();
                     if let Some(id) = id {
@@ -159,6 +175,7 @@ pub(crate) fn run(
                             &session,
                             id,
                             Err(CorrectionError::WorkerStopped),
+                            &localizer,
                         );
                     }
                 }
@@ -184,21 +201,28 @@ pub(crate) fn run(
 fn start_correction_worker(
     runtime: &mut Runtime,
     path: PathBuf,
+    localizer: &Localizer,
 ) -> Result<Sender<WorkerRequest>, String> {
-    let (worker, results) =
-        CorrectionWorker::start(path, runtime.engine_timeouts).map_err(|error| {
+    let (worker, results) = CorrectionWorker::start(path, runtime.engine_timeouts, runtime.prompt)
+        .map_err(|error| {
             log::error!("correction_worker_start_failed error={:?}", error.kind());
-            format!("Impossible de démarrer le traitement de correction ({error}).")
+            localizer.with_arg("correction-worker-start-failed", "detail", error)
         })?;
     let requests = worker.requests.clone();
     runtime.correction = Some((worker, results));
     Ok(requests)
 }
 
-fn connect_model_download(editor: &Editor, runtime: Rc<RefCell<Runtime>>, destination: PathBuf) {
+fn connect_model_download(
+    editor: &Editor,
+    runtime: Rc<RefCell<Runtime>>,
+    destination: PathBuf,
+    localizer: &Rc<Localizer>,
+) {
     editor.set_model_setup_required(true);
-    editor.set_model_status("Télécharge Qwen 2.5 3B (2,1 Go) pour commencer.".into());
+    editor.set_model_status(localizer.text("model-download-invitation").into());
     let editor_ref = editor.as_weak();
+    let localizer = Rc::clone(localizer);
     editor.on_download_model(move || {
         let Some(editor) = editor_ref.upgrade() else {
             return;
@@ -213,28 +237,33 @@ fn connect_model_download(editor: &Editor, runtime: Rc<RefCell<Runtime>>, destin
                 log::info!("model_download_started");
                 editor.set_download_progress(0.0);
                 editor.set_downloading_model(true);
-                editor.set_model_status("Téléchargement du modèle…".into());
+                editor.set_model_status(localizer.text("model-downloading").into());
             }
             Err(error) => {
                 log::warn!(
                     "model_download_failed error=worker_start kind={:?}",
                     error.kind()
                 );
-                editor.set_model_status("Impossible de lancer le téléchargement. Réessaie.".into());
+                editor.set_model_status(localizer.text("model-download-start-failed").into());
             }
         }
     });
 }
 
-fn update_model_download(editor: &Editor, session: &Rc<RefCell<Session>>, runtime: &mut Runtime) {
+fn update_model_download(
+    editor: &Editor,
+    session: &Rc<RefCell<Session>>,
+    runtime: &mut Runtime,
+    localizer: &Rc<Localizer>,
+) {
     let Some(download) = &runtime.download else {
         return;
     };
     let progress = download.progress();
-    editor.set_download_progress(progress);
-    if progress >= 1.0 {
-        editor.set_model_status("Vérification du modèle…".into());
+    if editor.get_download_progress() < 1.0 && progress >= 1.0 {
+        editor.set_model_status(localizer.text("model-verifying").into());
     }
+    editor.set_download_progress(progress);
     if !download.is_finished() {
         return;
     }
@@ -245,32 +274,37 @@ fn update_model_download(editor: &Editor, session: &Rc<RefCell<Session>>, runtim
     match download.finish() {
         Ok(path) => {
             log::info!("model_download_completed");
-            let requests = start_correction_worker(runtime, path);
+            let requests = start_correction_worker(runtime, path, localizer);
             match &requests {
                 Ok(requests) => {
                     let _ = requests.send(WorkerRequest::Preload);
-                    editor.set_status("Modèle prêt. Tu peux lancer une correction.".into());
+                    editor.set_status(localizer.text("model-ready").into());
                 }
                 Err(status) => editor.set_status(status.as_str().into()),
             }
-            connect_correction(editor, session, requests);
+            connect_correction(editor, session, requests, localizer);
             editor.set_model_setup_required(false);
             editor.invoke_focus_editor();
         }
         Err(error) => {
             log::warn!("model_download_failed error={}", error.category());
-            editor.set_model_status(error.message().into());
+            editor.set_model_status(messages::download_error(error, localizer).into());
         }
     }
 }
 
-fn load_clipboard(editor: &Editor, session: &RefCell<Session>, clipboard: &RefCell<Clipboard>) {
+fn load_clipboard(
+    editor: &Editor,
+    session: &RefCell<Session>,
+    clipboard: &RefCell<Clipboard>,
+    localizer: &Localizer,
+) {
     let (text, status) = match clipboard.borrow_mut().read_text() {
-        Ok(Some(text)) if !text.is_empty() => (text, ""),
-        Ok(_) => (String::new(), "Le presse-papiers ne contient pas de texte."),
+        Ok(Some(text)) if !text.is_empty() => (text, None),
+        Ok(_) => (String::new(), Some("clipboard-empty")),
         Err(_) => {
             log::warn!("clipboard_read_failed");
-            (String::new(), "Impossible de lire le presse-papiers.")
+            (String::new(), Some("clipboard-read-failed"))
         }
     };
     let mut session = session.borrow_mut();
@@ -278,7 +312,11 @@ fn load_clipboard(editor: &Editor, session: &RefCell<Session>, clipboard: &RefCe
     editor.set_editor_text(session.text().into());
     editor.set_correcting(false);
     editor.set_can_correct(session.can_start_correction());
-    editor.set_status(status.into());
+    editor.set_status(
+        status
+            .map(|message| localizer.text(message).into())
+            .unwrap_or_default(),
+    );
 }
 
 fn activate_window(editor: &Editor) -> Result<(), Box<dyn Error>> {
@@ -352,9 +390,11 @@ fn connect_correction(
     editor: &Editor,
     session: &Rc<RefCell<Session>>,
     requests: Result<Sender<WorkerRequest>, String>,
+    localizer: &Rc<Localizer>,
 ) {
     let session = Rc::clone(session);
     let editor_ref = editor.as_weak();
+    let localizer = Rc::clone(localizer);
     editor.on_correct_text(move || {
         let Some(editor) = editor_ref.upgrade() else {
             return;
@@ -372,10 +412,16 @@ fn connect_correction(
 
         editor.set_can_correct(false);
         editor.set_correcting(true);
-        editor.set_status("Correction locale en cours…".into());
+        editor.set_status(localizer.text("correction-in-progress").into());
         let id = correction.id;
         if requests.send(WorkerRequest::Correct(correction)).is_err() {
-            finish_correction(&editor, &session, id, Err(CorrectionError::WorkerStopped));
+            finish_correction(
+                &editor,
+                &session,
+                id,
+                Err(CorrectionError::WorkerStopped),
+                &localizer,
+            );
         }
     });
 }
@@ -385,21 +431,25 @@ fn finish_correction(
     session: &RefCell<Session>,
     id: RequestId,
     result: Result<String, CorrectionError>,
+    localizer: &Localizer,
 ) {
     if matches!(result, Err(CorrectionError::WorkerStopped)) {
         log::error!("correction_failed request_id={id:?} error=worker_stopped");
     }
     let mut session = session.borrow_mut();
-    let error = result.as_ref().err().map(correction_error_message);
+    let error = result
+        .as_ref()
+        .err()
+        .map(|error| messages::correction_error(error, localizer));
     match session.complete_correction(id, result.map_err(|_| ())) {
         Some(Completion::Corrected) => {
             editor.set_editor_text(session.text().into());
-            editor.set_status("Correction terminée.".into());
+            editor.set_status(localizer.text("correction-completed").into());
         }
         Some(Completion::Failed) => {
             editor.set_status(
                 error
-                    .unwrap_or_else(|| "La correction a échoué.".into())
+                    .unwrap_or_else(|| localizer.text("correction-failed"))
                     .into(),
             );
         }
@@ -410,48 +460,15 @@ fn finish_correction(
     editor.invoke_focus_editor();
 }
 
-fn correction_error_message(error: &CorrectionError) -> String {
-    match error {
-        CorrectionError::InvalidModelPath => "model_path doit désigner un fichier GGUF local existant.",
-        CorrectionError::SocketDirectory(error) => {
-            return format!("Impossible de créer le répertoire du moteur local ({error}).");
-        }
-        CorrectionError::StartServer(error) if error.kind() == ErrorKind::NotFound => {
-            "Le moteur llama-server est introuvable."
-        }
-        CorrectionError::StartServer(error) => {
-            return format!("Impossible de lancer llama-server ({error}).");
-        }
-        CorrectionError::MonitorServer(error) => {
-            return format!("Impossible de vérifier l’état de llama-server ({error}).");
-        }
-        CorrectionError::ServerExited(status) => {
-            return format!("llama-server s’est arrêté ({status}). Vérifie le fichier GGUF et les dépendances du moteur.");
-        }
-        CorrectionError::MissingCurl => "curl est introuvable dans le PATH.",
-        CorrectionError::CurlIo(error) => {
-            return format!("Erreur d’E/S de la correction locale ({error}).");
-        }
-        CorrectionError::StartupTimeout => "Le moteur local met trop de temps à démarrer.",
-        CorrectionError::RequestTimeout => "La correction dépasse le délai autorisé.",
-        CorrectionError::Http => "Le moteur local a refusé la correction.",
-        CorrectionError::InvalidResponse => "Le moteur local a renvoyé une réponse invalide.",
-        CorrectionError::IncompleteResponse => "Le moteur local a renvoyé un résultat incomplet.",
-        CorrectionError::CurlExited(status) => {
-            return format!("Impossible de communiquer avec le moteur local ({status}).");
-        }
-        CorrectionError::WorkerStopped => "Le traitement de correction s’est arrêté. Relance Correcte.",
-        CorrectionError::Cancelled => "Correction annulée.",
-    }.into()
-}
-
 fn connect_copy(
     editor: &Editor,
     session: &Rc<RefCell<Session>>,
     clipboard: Rc<RefCell<Clipboard>>,
+    localizer: &Rc<Localizer>,
 ) {
     let session = Rc::clone(session);
     let editor_ref = editor.as_weak();
+    let localizer = Rc::clone(localizer);
     editor.on_copy_text(move || {
         if let Some(editor) = editor_ref.upgrade() {
             let status = if clipboard
@@ -459,17 +476,17 @@ fn connect_copy(
                 .write_text(session.borrow().text())
                 .is_ok()
             {
-                "Copié"
+                "clipboard-copied"
             } else {
                 log::warn!("clipboard_write_failed");
-                "Impossible de copier le texte."
+                "clipboard-write-failed"
             };
-            editor.set_status(status.into());
+            editor.set_status(localizer.text(status).into());
         }
     });
 }
 
-fn connect_close(editor: &Editor, session: &Rc<RefCell<Session>>) {
+fn connect_close(editor: &Editor, session: &Rc<RefCell<Session>>, localizer: &Rc<Localizer>) {
     let window_session = Rc::clone(session);
     editor.window().on_close_requested(move || {
         window_session.borrow_mut().close();
@@ -478,11 +495,12 @@ fn connect_close(editor: &Editor, session: &Rc<RefCell<Session>>) {
 
     let session = Rc::clone(session);
     let editor_ref = editor.as_weak();
+    let localizer = Rc::clone(localizer);
     editor.on_close_editor(move || {
         if let Some(editor) = editor_ref.upgrade() {
             match editor.hide() {
                 Ok(()) => session.borrow_mut().close(),
-                Err(_) => editor.set_status("Impossible de fermer la fenêtre.".into()),
+                Err(_) => editor.set_status(localizer.text("window-close-failed").into()),
             }
         }
     });

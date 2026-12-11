@@ -58,7 +58,7 @@ DOCKERFILE
 rm -rf -- "$context"
 ```
 
-Run the [app smoke test](tests/container-smoke.sh). It opens a window under Xvfb, corrects and copies `She has a dog.`, and checks that Correcte uses the packaged engine and stops it on close.
+Run the [app smoke test](tests/container-smoke.sh). It opens the English interface under Xvfb, corrects `She have a dog.` to `She has a dog.`, and checks that Correcte uses the packaged engine and stops it on close.
 
 ```sh
 docker run --rm --init --network none \
@@ -77,7 +77,7 @@ from pathlib import Path
 
 print(json.dumps({
     "messages": [
-        {"role": "system", "content": Path("src/prompts/strict.fr.md").read_text()},
+        {"role": "system", "content": Path("src/prompts/strict.en.md").read_text(encoding="utf-8")},
         {"role": "user", "content": "She have a dog."},
     ],
     "stream": False,
