@@ -1,36 +1,85 @@
+![Correcte logo](ui/assets/ghost-spectral.svg#gh-dark-mode-only)
+
 # Correcte
 
-Correcte is a Rust desktop utility for correcting clipboard text locally. A keyboard shortcut opens a single editor with the current clipboard text. You can edit it, run a correction, and copy the result back into another application.
+**Fix spelling, grammar, and punctuation from any app with a clipboard.** Copy your draft, open Correcte with a keyboard shortcut, review the correction, and paste it back where you were writing.
 
-## Install and try
+Correcte runs the correction model on your computer. Your text stays on your device, and corrections work offline after the first model download.
 
-The Debian package is validated on Debian 13 amd64 with GNOME on X11. It installs Correcte and its CPU correction engine. From the project root, install the package produced by the [build guide](packaging/README.md#build-the-debian-package):
+[Install](#install) · [Configure](#configure) · [GitHub Releases](https://github.com/ClementChal/correcte/releases)
+
+| Graphite | Light |
+| --- | --- |
+| ![Correcte in Graphite with a French draft and a word count](assets/correcte-editor.png) | ![Correcte in the light theme with a draft and the Correct button](assets/correcte-editor-light.png) |
+
+## Install
+
+Correcte targets **Debian 13 on amd64 (x86-64)** with a GNOME X11 session. The Debian package includes the CPU correction engine.
+
+The first downloadable package has yet to be published on [GitHub Releases](https://github.com/ClementChal/correcte/releases). In the meantime, follow the [Debian build guide](packaging/README.md#build-the-debian-package). Install the generated package from the repository root.
 
 ```sh
 sudo apt install ./target/debian/correcte_0.1.0-1_amd64.deb
 ```
 
-Open `/usr/bin/correcte`. On the first launch, Correcte automatically downloads the default model if you have no installed or configured model. If setup fails, select **Retry** to resume setup from the failed step. Correcte verifies the Qwen 2.5 3B Instruct Q4_K_M model (2.1 GB) and saves it in `$XDG_DATA_HOME/correcte/models/`, which defaults to `~/.local/share/correcte/models/`. The editor opens once the correction engine is ready. After that, correction works offline. If you already have a compatible GGUF, set its absolute path in `~/.config/correcte/config.toml` (or `$XDG_CONFIG_HOME/correcte/config.toml`):
+Once a release includes a `.deb`, download it from **Assets** and run `sudo apt install ./correcte_0.1.0-1_amd64.deb` from the download directory, using the downloaded filename.
+
+Run `/usr/bin/correcte` to open the app. On first launch, Correcte automatically downloads and verifies its default Qwen 2.5 3B model (2.1 GB) unless a model is already installed or configured. When the engine is ready, the editor opens. If setup fails, select **Retry**.
+
+## Use Correcte
+
+1. In GNOME **Settings → Keyboard**, create a custom shortcut for `/usr/bin/correcte`, for example **Ctrl+Alt+K**.
+2. Copy the text you want to correct, then press your shortcut. If Correcte is already open, the shortcut brings it forward and reloads the clipboard.
+3. Edit the text if needed, then select **Correct** or press **Ctrl+Enter**.
+4. Review the result. Select **Copy** or press **Ctrl+Shift+C** to copy the full text, then paste it back into your original app.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+Enter | Correct the current text |
+| Ctrl+Shift+C | Copy the entire text |
+| Ctrl+Z | Undo the last correction when available |
+| Ctrl+W or Escape | Close Correcte |
+
+Enter inserts a line break and Ctrl+C copies the current selection.
+
+## Configure
+
+Correcte creates `~/.config/correcte/config.toml` on first launch. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/correcte/config.toml`. Close and reopen Correcte after making changes.
 
 ```toml
-model_path = "/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf"
+theme = "system"
+language = "system"
+# model_path = "/absolute/path/to/model.gguf"
+
+[shortcuts]
+correct = "Control+Return"
+copy_all = "Control+Shift+C"
+close = "Control+W"
 ```
 
-In GNOME Keyboard settings, add a custom shortcut that runs `/usr/bin/correcte`. Copy some text in another app, open Correcte with the shortcut, correct the text, then copy and paste the result back. If Correcte is already open, the shortcut brings it forward and reloads the clipboard. A new window opens on the active app's screen.
+| Setting | Options |
+| --- | --- |
+| `theme` | `system` follows your desktop. Choose `light` for the light theme or `dark` for Graphite. Graphite is the fallback when the desktop reports no preference. |
+| `language` | `system` follows the first supported system language and falls back to English. Choose `en`, `fr`, `es`, or `de` to set the interface and the correction instructions. Correcte preserves the language of your text. |
+| `model_path` | Optional absolute path to a compatible local GGUF. The default model is stored in `$XDG_DATA_HOME/correcte/models/`, usually `~/.local/share/correcte/models/`. |
+| `[shortcuts]` | Override individual editing-window shortcuts. Omitted values keep their defaults. Set the shortcut that opens Correcte in GNOME. |
 
-## Build and test
+Keep `theme`, `language`, and `model_path` above `[shortcuts]`. Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional `Control` and `Shift`. Correcte rejects duplicate combinations and reserves standard editing shortcuts. Invalid combinations trigger a message and restore the defaults. Escape remains available in addition to the configured close shortcut.
 
-For a quick development build on Debian, install a Rust toolchain and the following dependencies, then run Cargo from the project root:
+## Build and troubleshoot
+
+The [Debian guide](packaging/README.md) covers packaging and desktop smoke tests. For a development build on Debian, install a Rust toolchain and the following dependencies, then run these commands from the repository root.
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig-dev ca-certificates curl
 cargo build --locked
 cargo test --locked
+./target/debug/correcte
 ```
 
-Run `./target/debug/correcte` to try the editor. For local correction with a development build, put a `llama-server` executable with Unix socket support on the application's `PATH`.
+For local correction with a development build, put a `llama-server` executable with Unix socket support on your `PATH`.
 
-Correcte reads an optional `.env` from the directory it is launched in. Git ignores the file at the project root. Use these settings to override the defaults shown below:
+Correcte reads an optional `.env` from the directory it launches in. Exported variables take precedence, and missing or invalid values use the defaults below. Restart Correcte after making changes.
 
 ```dotenv
 CORRECTE_LOG_LEVEL=info
@@ -38,53 +87,16 @@ CORRECTE_ENGINE_STARTUP_TIMEOUT_SECS=45
 CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=120
 ```
 
-Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and positive whole seconds for each timeout. Exported variables take precedence over `.env`. Missing or invalid values use the defaults. Restart Correcte to apply changes.
+Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and positive whole seconds for each timeout.
 
-See the [build and test guide](packaging/README.md) to create the `.deb`, run the automated smoke tests, and validate the desktop workflow in an isolated GNOME/X11 VM.
-
-## Language
-
-Correcte uses the first supported language from your system preferences, with English as the fallback. To override it, add `language = "fr"` at the top level of `config.toml`, before `[shortcuts]`, and restart Correcte. Use `en` for English, `fr` for French, `es` for Spanish, `de` for German, or `system` to follow the system preferences.
-
-The setting selects the interface language and the language of the correction instructions. Correcte preserves the language of the text you give it.
-
-## Appearance
-
-Correcte follows your desktop appearance by default and uses the dark Graphite palette when the desktop has no preference. To choose a palette, add `theme = "light"` or `theme = "dark"` at the top level of `config.toml`, before `[shortcuts]`, and restart Correcte. Use `theme = "system"` to follow the desktop again.
-
-## Keyboard shortcuts
-
-| Default | Action |
-|---|---|
-| Ctrl+Enter | Correct the current text |
-| Ctrl+Shift+C | Copy the entire text |
-| Ctrl+W or Escape | Close Correcte |
-
-Enter inserts a line break and Ctrl+C copies the current selection. The shortcut that opens or focuses Correcte is configured in GNOME Keyboard settings.
-
-To customize window shortcuts, add any of these settings to `config.toml` and restart Correcte. Omitted settings keep their defaults.
-
-```toml
-[shortcuts]
-correct = "Control+Return"
-copy_all = "Control+Shift+C"
-close = "Control+W"
-```
-
-Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional modifiers `Control` and `Shift`. Correcte rejects duplicate combinations and reserves the standard editing shortcuts. If a combination is invalid, Correcte displays a message and uses the defaults. Escape remains available in addition to the configured close shortcut.
-
-## Local diagnostics
-
-Correcte keeps an `INFO` text log with the current file and one archive. Rotation starts around 1 MiB per file. The logs contain timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded.
-
-| Platform | Log directory |
-|---|---|
-| Linux | `$XDG_STATE_HOME/correcte/logs/`, or `~/.local/state/correcte/logs/` by default |
-| macOS | `~/Library/Logs/Correcte/` |
-| Windows | `%LOCALAPPDATA%\Correcte\logs\` |
-
-Linux is the current validation target. Correcte can still run when the log directory is unavailable or another instance owns the log.
+On Linux, logs are stored in `$XDG_STATE_HOME/correcte/logs/`, usually `~/.local/state/correcte/logs/`. Correcte keeps the current log and one archive, rotating at around 1 MiB. Logs record timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded. Correcte can still run when the log directory is unavailable or another instance owns the log.
 
 ## Roadmap
 
-Flatpak is the preferred option to evaluate for broader Linux distribution after the V1.
+- Evaluate Flatpak for broader Linux distribution after the first release.
+- Release Correcte for Windows.
+- Release Correcte for macOS.
+- Add in-app settings.
+- Let users choose the local correction model from the app.
+- Offer adjustable correction strictness.
+- Add text rephrasing.
