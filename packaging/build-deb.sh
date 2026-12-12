@@ -33,7 +33,8 @@ cmake --build "$engine_build" --target llama-server
 CORRECTE_PACKAGED_LLAMA_SERVER="$engine_path" cargo build --release --locked --target-dir "$project/target"
 
 package_id=$(cargo pkgid --locked)
-version="${package_id##*#}-1"
+package_version=${package_id##*#}
+version="${package_version##*@}-1"
 maintainer=${DEB_MAINTAINER:-$(git log -1 --format='%an <%ae>')}
 destination="$project/target/debian"
 mkdir -p "$destination"
@@ -51,6 +52,8 @@ cp -a "$engine_build"/bin/lib*.so* "$engine_dir/"
 install -Dm644 "$engine_source/LICENSE" "$doc_dir/llama.cpp-LICENSE"
 install -Dm644 "$engine_source/licenses/LICENSE-jsonhpp" "$doc_dir/llama.cpp-LICENSE-jsonhpp"
 install -Dm644 "$engine_source/vendor/cpp-httplib/LICENSE" "$doc_dir/llama.cpp-LICENSE-httplib"
+install -Dm644 "$project/ui/assets/Basteleur-LICENSE.txt" "$doc_dir/Basteleur-LICENSE.txt"
+install -Dm644 "$project/ui/assets/Ysabeau-LICENSE.txt" "$doc_dir/Ysabeau-LICENSE.txt"
 printf '%s\n' "$engine_revision" > "$doc_dir/llama.cpp-revision"
 
 printf 'Source: correcte\n\nPackage: correcte\nArchitecture: amd64\n' > debian/control

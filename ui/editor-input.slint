@@ -1,0 +1,104 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Ghost } from "controls.slint";
+
+export struct EditorMenuLabels {
+    undo: string,
+    redo: string,
+    cut: string,
+    copy: string,
+    paste: string,
+    select-all: string,
+}
+
+export component EditorInput {
+    in-out property <string> text <=> input.text;
+    in property <string> label;
+    in property <EditorMenuLabels> menu-labels;
+    in property <bool> read-only;
+    in property <bool> animations-enabled;
+    out property <bool> has-input-focus: input.has-focus;
+    callback edited(string);
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    min-height: 128px;
+    preferred-height: 192px;
+    vertical-stretch: 1;
+    horizontal-stretch: 1;
+
+    // Keep the text control and its scroll position while the correction runs.
+    ContextMenuArea {
+        visible: !root.read-only;
+
+        Menu {
+            MenuItem { title: root.menu-labels.undo; activated => { input.undo(); } }
+            MenuItem { title: root.menu-labels.redo; activated => { input.redo(); } }
+            MenuSeparator {}
+            MenuItem { title: root.menu-labels.cut; enabled: input.has-selection; activated => { input.cut(); } }
+            MenuItem { title: root.menu-labels.copy; enabled: input.has-selection; activated => { input.copy(); } }
+            MenuItem { title: root.menu-labels.paste; activated => { input.paste(); } }
+            MenuItem { title: root.menu-labels.select-all; enabled: !input.text.is-empty; activated => { input.select-all(); } }
+        }
+
+        scroll := ScrollView {
+            x: Theme.space-12;
+            y: Theme.space-4;
+            width: parent.width - self.x - Theme.space-4;
+            height: parent.height - self.y - Theme.space-12;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, input.preferred-height);
+            horizontal-scrollbar-policy: always-off;
+
+            input := TextInput {
+                x: 0px;
+                y: 0px;
+                width: max(0px, scroll.visible-width - Theme.space-12);
+                height: scroll.content-height;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: Theme.body-size;
+                line-height-factor: Theme.editor-line-height / max(Theme.body-size, self.font-metrics.ascent - self.font-metrics.descent);
+                page-height: scroll.visible-height;
+                read-only: root.read-only;
+                enabled: !root.read-only;
+                color: Theme.text;
+                selection-background-color: Theme.selection;
+                selection-foreground-color: Theme.text;
+                accessible-label: root.label;
+                accessible-placeholder-text: root.label;
+                edited => { root.edited(self.text); }
+                cursor-position-changed(position) => {
+                    let top = position.y;
+                    let bottom = top + Theme.editor-line-height;
+                    if (top < -scroll.content-y) {
+                        scroll.content-y = -top;
+                    } else if (bottom > scroll.visible-height - scroll.content-y) {
+                        scroll.content-y = max(scroll.visible-height - scroll.content-height,
+                            scroll.visible-height - bottom);
+                    }
+                }
+            }
+
+            if input.text == "" && input.preedit-text == "" : Text {
+                x: 0px;
+                y: 0px;
+                text: root.label;
+                width: input.width;
+                color: Theme.muted;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+    }
+
+    if root.read-only : Ghost {
+        width: 72px;
+        height: 72px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - self.lift;
+        animate: root.animations-enabled;
+    }
+}

@@ -1,73 +1,180 @@
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{mem, path::PathBuf};
 
-use slint::ComponentHandle;
+use crate::{
+    correction::{CorrectionWorker, EngineTimeouts, PreparationReply},
+    i18n::Localizer,
+    model_download::{DownloadError, DownloadStatus, ModelDownload},
+};
 
-use crate::{i18n::Localizer, model_download::ModelDownload};
+use super::{Editor, error_messages, stop_correction_worker};
 
-use super::{Editor, Runtime, error_messages};
-
-pub(super) fn connect_model_download(
-    editor: &Editor,
-    runtime: Rc<RefCell<Runtime>>,
+pub(super) struct ModelSetup {
     destination: PathBuf,
-    localizer: &Rc<Localizer>,
-) {
-    editor.set_model_setup_required(true);
-    editor.set_model_status(localizer.text("model-download-invitation").into());
-    let editor_ref = editor.as_weak();
-    let localizer = Rc::clone(localizer);
-    editor.on_download_model(move || {
-        let Some(editor) = editor_ref.upgrade() else {
-            return;
-        };
-        let mut runtime = runtime.borrow_mut();
-        if runtime.download.is_some() {
-            return;
-        }
-        match ModelDownload::start(destination.clone()) {
-            Ok(download) => {
-                runtime.download = Some(download);
-                log::info!("model_download_started");
-                editor.set_download_progress(0.0);
-                editor.set_downloading_model(true);
-                editor.set_model_status(localizer.text("model-downloading").into());
-            }
-            Err(error) => {
-                log::warn!(
-                    "model_download_failed error=worker_start kind={:?}",
-                    error.kind()
-                );
-                editor.set_model_status(localizer.text("model-download-start-failed").into());
-            }
-        }
-    });
+    phase: Option<Phase>,
 }
 
-pub(super) fn poll_download(
-    editor: &Editor,
-    download: &mut Option<ModelDownload>,
-    localizer: &Localizer,
-) -> Option<PathBuf> {
-    let active_download = download.as_ref()?;
-    let progress = active_download.progress();
-    if editor.get_download_progress() < 1.0 && progress >= 1.0 {
-        editor.set_model_status(localizer.text("model-verifying").into());
-    }
-    editor.set_download_progress(progress);
-    if !active_download.is_finished() {
-        return None;
-    }
-    let download = download.take()?;
-    editor.set_downloading_model(false);
-    match download.finish() {
-        Ok(path) => {
-            log::info!("model_download_completed");
-            Some(path)
-        }
-        Err(error) => {
-            log::warn!("model_download_failed error={}", error.category());
-            editor.set_model_status(error_messages::download_error(error, localizer).into());
-            None
+enum Phase {
+    Waiting,
+    Download {
+        task: ModelDownload,
+        status: DownloadStatus,
+    },
+    Engine {
+        worker: CorrectionWorker,
+        reply: PreparationReply,
+    },
+    DownloadFailed,
+    EngineFailed,
+}
+
+impl ModelSetup {
+    pub(super) fn new(editor: &Editor, destination: PathBuf, localizer: &Localizer) -> Self {
+        editor.set_model_setup_required(true);
+        editor.set_model_status(localizer.text("model-setup-waiting").into());
+        Self {
+            destination,
+            phase: Some(Phase::Waiting),
         }
     }
+
+    pub(super) fn start_attempt(
+        &mut self,
+        editor: &Editor,
+        timeouts: EngineTimeouts,
+        prompt: &'static str,
+        localizer: &Localizer,
+    ) {
+        self.phase = Some(match self.phase {
+            Some(Phase::Waiting | Phase::DownloadFailed) => {
+                editor.set_download_progress(0.0);
+                set_stage(editor, "model-download-preparing", false, localizer);
+                match ModelDownload::start(self.destination.clone()) {
+                    Ok(task) => {
+                        log::info!("model_download_started");
+                        Phase::Download {
+                            task,
+                            status: DownloadStatus::Preparing,
+                        }
+                    }
+                    Err(error) => download_failed(editor, error, localizer),
+                }
+            }
+            Some(Phase::EngineFailed) => Self::start_engine(
+                editor,
+                self.destination.clone(),
+                timeouts,
+                prompt,
+                localizer,
+            ),
+            _ => return,
+        });
+    }
+
+    pub(super) fn poll(
+        &mut self,
+        editor: &Editor,
+        timeouts: EngineTimeouts,
+        prompt: &'static str,
+        localizer: &Localizer,
+    ) -> Option<CorrectionWorker> {
+        self.phase = Some(match self.phase.take()? {
+            Phase::Download { task, status } if !task.is_finished() => {
+                let current = task.status();
+                if mem::discriminant(&status) != mem::discriminant(&current) {
+                    match current {
+                        DownloadStatus::Preparing => (),
+                        DownloadStatus::Downloading(_) => {
+                            set_stage(editor, "model-downloading", true, localizer);
+                        }
+                        DownloadStatus::Verifying => {
+                            set_stage(editor, "model-verifying", true, localizer);
+                            editor.set_download_progress(1.0);
+                        }
+                    }
+                }
+                if let DownloadStatus::Downloading(progress) = current {
+                    editor.set_download_progress(progress);
+                }
+                Phase::Download {
+                    task,
+                    status: current,
+                }
+            }
+            Phase::Download { task, .. } => match task.finish() {
+                Ok(path) => {
+                    log::info!("model_download_completed");
+                    Self::start_engine(editor, path, timeouts, prompt, localizer)
+                }
+                Err(error) => download_failed(editor, error, localizer),
+            },
+            Phase::Engine { worker, reply } => match reply.poll() {
+                None => Phase::Engine { worker, reply },
+                Some(Ok(())) => return Some(worker),
+                Some(Err(error)) => {
+                    stop_correction_worker(worker);
+                    engine_failed(editor, error_messages::preparation_error(error, localizer))
+                }
+            },
+            phase => phase,
+        });
+        None
+    }
+
+    fn start_engine(
+        editor: &Editor,
+        path: PathBuf,
+        timeouts: EngineTimeouts,
+        prompt: &'static str,
+        localizer: &Localizer,
+    ) -> Phase {
+        set_stage(editor, "model-engine-starting", false, localizer);
+        let worker = match CorrectionWorker::start(path, timeouts, prompt) {
+            Ok(worker) => worker,
+            Err(error) => {
+                return engine_failed(
+                    editor,
+                    error_messages::worker_start_error(&error, localizer),
+                );
+            }
+        };
+        match PreparationReply::request(&worker.requests) {
+            Ok(reply) => Phase::Engine { worker, reply },
+            Err(error) => {
+                stop_correction_worker(worker);
+                engine_failed(editor, error_messages::preparation_error(error, localizer))
+            }
+        }
+    }
+
+    pub(super) fn shutdown(self) {
+        match self.phase {
+            Some(Phase::Download { task, .. }) => task.cancel(),
+            Some(Phase::Engine { worker, .. }) => stop_correction_worker(worker),
+            _ => (),
+        }
+    }
+}
+
+fn set_stage(editor: &Editor, message: &str, show_progress: bool, localizer: &Localizer) {
+    editor.set_model_setup_error(false);
+    editor.set_show_model_progress(show_progress);
+    editor.set_model_status(localizer.text(message).into());
+    editor.invoke_focus_setup();
+}
+
+fn download_failed(editor: &Editor, error: DownloadError, localizer: &Localizer) -> Phase {
+    show_failure(editor, error_messages::download_error(error, localizer));
+    Phase::DownloadFailed
+}
+
+fn engine_failed(editor: &Editor, error: String) -> Phase {
+    show_failure(editor, error);
+    Phase::EngineFailed
+}
+
+fn show_failure(editor: &Editor, error: String) {
+    editor.set_show_model_progress(false);
+    editor.set_model_setup_error(true);
+    editor.set_model_status(error.into());
+    editor.invoke_focus_setup();
 }

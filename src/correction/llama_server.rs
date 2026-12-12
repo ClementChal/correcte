@@ -20,9 +20,13 @@ pub(super) struct LlamaServer {
     socket_directory: tempfile::TempDir,
 }
 
+pub(crate) fn valid_model_path(path: &Path) -> bool {
+    path.is_absolute() && path.is_file()
+}
+
 impl LlamaServer {
     pub(super) fn start(model_path: &Path) -> Result<Self, CorrectionError> {
-        if !model_path.is_absolute() || !model_path.is_file() {
+        if !valid_model_path(model_path) {
             return Err(CorrectionError::InvalidModelPath);
         }
 
@@ -82,6 +86,18 @@ impl LlamaServer {
             .map_err(CorrectionError::MonitorServer)
     }
 
+    pub(super) fn wait_until_ready(
+        &mut self,
+        timeout: Duration,
+        cancelled: &AtomicBool,
+    ) -> Result<(), CorrectionError> {
+        wait_until_ready(&self.socket(), timeout, &mut || {
+            self.check_running(cancelled)
+        })?;
+        log::info!("engine_ready");
+        Ok(())
+    }
+
     pub(super) fn correct(
         &mut self,
         prompt: &str,
@@ -89,19 +105,20 @@ impl LlamaServer {
         timeouts: EngineTimeouts,
         cancelled: &AtomicBool,
     ) -> Result<String, CorrectionError> {
-        let socket = self.socket();
-        let mut check = || {
-            if cancelled.load(Ordering::Relaxed) {
-                return Err(CorrectionError::Cancelled);
-            }
-            match self.exit_status()? {
-                Some(status) => Err(CorrectionError::ServerExited(status)),
-                None => Ok(()),
-            }
-        };
-        wait_until_ready(&socket, timeouts.startup, &mut check)?;
-        log::info!("engine_ready");
-        request_correction(&socket, prompt, text, timeouts.request, &mut check)
+        self.wait_until_ready(timeouts.startup, cancelled)?;
+        request_correction(&self.socket(), prompt, text, timeouts.request, &mut || {
+            self.check_running(cancelled)
+        })
+    }
+
+    fn check_running(&mut self, cancelled: &AtomicBool) -> Result<(), CorrectionError> {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(CorrectionError::Cancelled);
+        }
+        match self.exit_status()? {
+            Some(status) => Err(CorrectionError::ServerExited(status)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -115,7 +132,9 @@ impl Drop for LlamaServer {
 }
 
 fn stop_child(child: &mut Child) -> io::Result<()> {
-    child.kill()?;
+    if child.try_wait()?.is_none() {
+        child.kill()?;
+    }
     child.wait()?;
     Ok(())
 }

@@ -1,0 +1,28 @@
+import { Theme } from "../theme.slint";
+import { ActionButton } from "../controls.slint";
+
+export component CorrectionFooter inherits HorizontalLayout {
+    in property <string> status;
+    in property <string> label;
+    in property <string> help;
+    in property <bool> correction-enabled;
+    callback correct();
+
+    spacing: Theme.space-12;
+    Text {
+        text: root.status;
+        color: Theme.muted;
+        font-size: Theme.info-size;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    ActionButton {
+        primary: true;
+        icon: @image-url("../assets/correct.svg");
+        label: root.label;
+        help: root.help;
+        enabled: root.correction-enabled;
+        clicked => { root.correct(); }
+    }
+}

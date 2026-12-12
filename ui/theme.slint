@@ -1,0 +1,38 @@
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <bool> dark: Palette.color-scheme != ColorScheme.light;
+    out property <color> window: dark ? #151d1a : #f7f9f5;
+    out property <color> surface: dark ? #1e2a24 : #ffffff;
+    out property <color> text: dark ? #edf3ea : #1f2c27;
+    out property <color> muted: dark ? #b6c7ba : #52685b;
+    out property <color> quiet: dark ? #94ac9c : #52685b;
+    out property <color> line: dark ? #35473d : #d6dfd6;
+    out property <color> input-border: dark ? #6f8977 : #778c7b;
+    out property <color> selection: dark ? #c8e6af40 : #355d4826;
+    out property <color> focus: dark ? #c8e6af : #3b6c4b;
+    out property <color> hover: dark ? #2a3a31 : #e6ede7;
+    out property <color> pressed: dark ? #35473d : #d6dfd6;
+    out property <color> primary: dark ? #c8e6af : #355d48;
+    out property <color> primary-ink: dark ? #17291e : #f5f9ef;
+    out property <color> error: dark ? #e7a8a3 : #9c3f38;
+    out property <color> error-ink: dark ? #151d1a : #ffffff;
+
+    out property <string> body-font: "Ysabeau Office";
+    out property <string> display-font: "Basteleur";
+    out property <length> editor-line-height: 24px;
+
+    out property <length> space-4: 4px;
+    out property <length> space-8: 8px;
+    out property <length> space-12: 12px;
+    out property <length> space-24: 24px;
+    out property <length> radius: 8px;
+    out property <length> control-size: 32px;
+    out property <length> action-size: 36px;
+    out property <length> body-size: 16px;
+    out property <length> info-size: 14px;
+    out property <length> meta-size: 12px;
+
+    out property <duration> ghost-period: 1600ms;
+    out property <length> ghost-lift: 4px;
+}

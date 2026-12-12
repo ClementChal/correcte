@@ -1,0 +1,192 @@
+import { Palette } from "std-widgets.slint";
+import "assets/Basteleur-Moonlight.ttf";
+import "assets/YsabeauOffice-Regular.ttf";
+import "assets/YsabeauOffice-SemiBold.ttf";
+import { Theme } from "theme.slint";
+import { EditorMenuLabels } from "editor-input.slint";
+import { CorrectionFooter } from "components/correction-footer.slint";
+import { TextEditorPanel } from "components/text-editor-panel.slint";
+import { WindowHeader } from "components/window-header.slint";
+import { ModelSetup } from "model-setup.slint";
+
+export component Editor inherits Window {
+    title: "Correcte";
+    icon: @image-url("assets/correcte-logo.svg");
+    no-frame: true;
+    resize-border-width: 6px;
+    preferred-width: 560px;
+    preferred-height: 384px;
+    min-width: 360px;
+    min-height: 320px;
+    background: Theme.window;
+    default-font-family: Theme.body-font;
+    default-font-size: Theme.body-size;
+    default-font-weight: FontWeight.normal;
+
+    in-out property <string> editor-text <=> editor.text;
+    in property <bool> correcting;
+    in property <bool> can-correct;
+    in property <bool> can-undo;
+    in property <bool> animations-enabled: false;
+    in property <string> status;
+    in property <string> word-count;
+    in property <bool> model-setup-required;
+    in property <bool> show-model-progress;
+    in property <bool> model-setup-error;
+    in property <float> download-progress;
+    in property <string> model-status;
+    in property <string> model-setup-title;
+    in property <string> model-setup-description;
+    in property <string> model-progress-label;
+    in property <string> retry-model-label;
+    in property <string> editor-label;
+    in property <EditorMenuLabels> editor-menu-labels;
+    in property <string> correct-label;
+    in property <string> correct-help;
+    in property <string> correcting-label;
+    in property <string> copy-label;
+    in property <string> copy-help;
+    in property <string> close-label;
+    in property <string> close-help;
+    in property <string> undo-label;
+    in property <string> undo-help;
+    in property <keys> correct-shortcut;
+    in property <keys> copy-all-shortcut;
+    in property <keys> close-shortcut;
+
+    private property <bool> idle-editor: !root.model-setup-required && !root.correcting;
+    private property <bool> correction-enabled: root.idle-editor && root.can-correct;
+    private property <bool> copy-enabled: root.idle-editor && root.editor-text != "";
+    private property <bool> undo-enabled: root.idle-editor && root.can-undo;
+
+    callback edit-text(string);
+    callback correct-text();
+    callback copy-text();
+    callback undo-correction();
+    callback close-editor();
+    callback start-model-setup();
+
+    changed correcting => {
+        if (root.correcting) {
+            window-shortcuts.focus();
+        }
+    }
+
+    public function focus-editor() {
+        if (root.model-setup-required) {
+            root.focus-setup();
+        } else {
+            editor.focus-input();
+        }
+    }
+
+    public function focus-setup() {
+        setup.focus-action();
+    }
+
+    public function force-light-theme() {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
+    public function force-dark-theme() {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+
+    window-shortcuts := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-editor();
+                return accept;
+            }
+            if (root.undo-enabled && event.modifiers.control && !event.modifiers.shift
+                && !event.modifiers.alt && !event.modifiers.meta
+                && (event.text == "z" || event.text == "Z")) {
+                root.undo-correction();
+                return accept;
+            }
+            return reject;
+        }
+
+        KeyBinding {
+            keys: root.correct-shortcut;
+            enabled: root.correction-enabled;
+            activated => { root.correct-text(); }
+        }
+
+        KeyBinding {
+            keys: root.copy-all-shortcut;
+            enabled: root.copy-enabled;
+            activated => { root.copy-text(); }
+        }
+
+        KeyBinding {
+            keys: root.close-shortcut;
+            activated => { root.close-editor(); }
+        }
+
+        VerticalLayout {
+            WindowHeader {
+                close-label: root.close-label;
+                close-help: root.close-help;
+                close => { root.close-editor(); }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+
+                setup := ModelSetup {
+                    visible: root.model-setup-required;
+                    title: root.model-setup-title;
+                    description: root.model-setup-description;
+                    progress-label: root.model-progress-label;
+                    status: root.model-status;
+                    retry-label: root.retry-model-label;
+                    show-progress: root.show-model-progress;
+                    progress: root.download-progress;
+                    error: root.model-setup-error;
+                    animations-enabled: root.animations-enabled;
+                    retry => { root.start-model-setup(); }
+                }
+
+                editor-pane := Rectangle {
+                    visible: !root.model-setup-required;
+
+                    VerticalLayout {
+                        padding: Theme.space-12;
+                        spacing: Theme.space-8;
+
+                        editor := TextEditorPanel {
+                            editor-label: root.editor-label;
+                            editor-menu-labels: root.editor-menu-labels;
+                            read-only: root.correcting;
+                            animations-enabled: root.animations-enabled;
+                            word-count: root.word-count;
+                            copy-enabled: root.copy-enabled;
+                            copy-label: root.copy-label;
+                            copy-help: root.copy-help;
+                            undo-visible: root.can-undo;
+                            undo-enabled: root.undo-enabled;
+                            undo-label: root.undo-label;
+                            undo-help: root.undo-help;
+                            edit-text(text) => { root.edit-text(text); }
+                            copy-text => { root.copy-text(); }
+                            undo-correction => { root.undo-correction(); }
+                        }
+
+                        CorrectionFooter {
+                            status: root.status;
+                            label: root.correcting ? root.correcting-label : root.correct-label;
+                            help: root.correct-help;
+                            correction-enabled: root.correction-enabled;
+                            correct => { root.correct-text(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

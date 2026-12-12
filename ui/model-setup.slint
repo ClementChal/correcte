@@ -1,0 +1,127 @@
+import { Theme } from "theme.slint";
+import { ActionButton, Ghost } from "controls.slint";
+
+export component ModelSetup {
+    in property <string> title;
+    in property <string> description;
+    in property <string> progress-label;
+    in property <string> status;
+    in property <string> retry-label;
+    in property <bool> show-progress;
+    in property <float> progress;
+    in property <bool> error;
+    in property <bool> animations-enabled;
+    private property <string> progress-percentage: round(root.progress * 100) + " %";
+    callback retry();
+
+    public function focus-action() {
+        if (root.error) {
+            retry-action.focus();
+        } else {
+            active.focus();
+        }
+    }
+
+    active := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // The progress view receives programmatic focus and retains the window shortcuts.
+        enabled: !root.error;
+    }
+
+    VerticalLayout {
+        padding: Theme.space-24;
+        spacing: 20px;
+        alignment: center;
+
+        VerticalLayout {
+            spacing: Theme.space-8;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 48px;
+                    height: 48px;
+                    Ghost {
+                        width: parent.width;
+                        height: parent.height;
+                        y: -self.lift;
+                        animate: root.show-progress && root.animations-enabled;
+                    }
+                }
+            }
+
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-family: Theme.display-font;
+                font-size: 24px;
+                font-weight: FontWeight.light;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: root.description;
+                color: Theme.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            spacing: Theme.space-8;
+
+            if root.show-progress : HorizontalLayout {
+                spacing: Theme.space-12;
+                Text {
+                    text: root.progress-label;
+                    color: Theme.muted;
+                    font-weight: FontWeight.semi-bold;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.progress-percentage;
+                    color: Theme.text;
+                    font-weight: FontWeight.semi-bold;
+                    horizontal-stretch: 0;
+                }
+            }
+
+            if root.show-progress : Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.hover;
+                accessible-role: progress-indicator;
+                accessible-label: root.progress-label;
+                accessible-value: root.progress-percentage;
+
+                Rectangle {
+                    width: clamp(root.progress, 0, 1) * parent.width;
+                    height: parent.height;
+                    border-radius: parent.border-radius;
+                    background: Theme.primary;
+                }
+            }
+
+            Text {
+                text: root.status;
+                color: root.error ? Theme.error : Theme.muted;
+                font-size: Theme.info-size;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+
+            retry-action := ActionButton {
+                visible: root.error;
+                enabled: root.error;
+                label: root.retry-label;
+                primary: true;
+                clicked => { root.retry(); }
+            }
+        }
+    }
+}

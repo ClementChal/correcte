@@ -10,7 +10,7 @@ The Debian package is validated on Debian 13 amd64 with GNOME on X11. It install
 sudo apt install ./target/debian/correcte_0.1.0-1_amd64.deb
 ```
 
-Open `/usr/bin/correcte` and click **Télécharger le modèle** on first launch. Correcte verifies the Qwen 2.5 3B Instruct Q4_K_M model (2.1 GB) and saves it in `$XDG_DATA_HOME/correcte/models/`, which defaults to `~/.local/share/correcte/models/`. After that, correction works offline. If you already have a compatible GGUF, set its absolute path in `~/.config/correcte/config.toml` (or `$XDG_CONFIG_HOME/correcte/config.toml`):
+Open `/usr/bin/correcte`. On the first launch, Correcte automatically downloads the default model if you have no installed or configured model. If setup fails, select **Retry** to resume setup from the failed step. Correcte verifies the Qwen 2.5 3B Instruct Q4_K_M model (2.1 GB) and saves it in `$XDG_DATA_HOME/correcte/models/`, which defaults to `~/.local/share/correcte/models/`. The editor opens once the correction engine is ready. After that, correction works offline. If you already have a compatible GGUF, set its absolute path in `~/.config/correcte/config.toml` (or `$XDG_CONFIG_HOME/correcte/config.toml`):
 
 ```toml
 model_path = "/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf"
@@ -47,6 +47,10 @@ See the [build and test guide](packaging/README.md) to create the `.deb`, run th
 Correcte uses the first supported language from your system preferences, with English as the fallback. To override it, add `language = "fr"` at the top level of `config.toml`, before `[shortcuts]`, and restart Correcte. Use `en` for English, `fr` for French, `es` for Spanish, `de` for German, or `system` to follow the system preferences.
 
 The setting selects the interface language and the language of the correction instructions. Correcte preserves the language of the text you give it.
+
+## Appearance
+
+Correcte follows your desktop appearance by default and uses the dark Graphite palette when the desktop has no preference. To choose a palette, add `theme = "light"` or `theme = "dark"` at the top level of `config.toml`, before `[shortcuts]`, and restart Correcte. Use `theme = "system"` to follow the desktop again.
 
 ## Keyboard shortcuts
 

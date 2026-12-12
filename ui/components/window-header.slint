@@ -1,0 +1,49 @@
+import { Theme } from "../theme.slint";
+import { ActionButton } from "../controls.slint";
+
+export component WindowHeader inherits VerticalLayout {
+    in property <string> close-label;
+    in property <string> close-help;
+    callback close();
+
+    Rectangle {
+        height: 48px;
+        accessible-role: window-title-bar;
+        WindowMoveArea {
+            HorizontalLayout {
+                padding-left: Theme.space-12;
+                padding-right: Theme.space-12;
+                padding-top: Theme.space-8;
+                padding-bottom: Theme.space-8;
+                spacing: Theme.space-8;
+                Image {
+                    width: 32px;
+                    height: 32px;
+                    source: @image-url("../assets/correcte-logo.svg");
+                    colorize: Theme.text;
+                    accessible-role: none;
+                }
+                Rectangle {
+                    width: 112px;
+                    Image {
+                        width: parent.width;
+                        height: 17px;
+                        source: Theme.dark ? @image-url("../assets/correcte-wordmark-mist.svg") :
+                            @image-url("../assets/correcte-wordmark-ink.svg");
+                        accessible-role: none;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    description: root.close-label;
+                    help: root.close-help;
+                    icon: @image-url("../assets/close.svg");
+                    danger: true;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+
+    Rectangle { height: 1px; background: Theme.line; }
+}

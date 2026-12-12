@@ -9,13 +9,15 @@ use std::{
     cell::RefCell,
     env,
     io::{self, ErrorKind},
-    path::{Path, PathBuf},
+    path::Path,
+    process::Command,
     rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender},
+        mpsc::Sender,
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -24,32 +26,32 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::{
     activation::ActivationListener,
-    config::Config,
+    config::{Config, Theme},
     correction::{
-        CorrectionError, CorrectionReply, CorrectionWorker, EngineTimeouts, WorkerRequest,
+        CorrectionError, CorrectionWorker, EngineTimeouts, WorkerRequest, valid_model_path,
     },
     i18n::Localizer,
-    model_download::{ModelDownload, default_model_path, downloaded_model_exists},
+    model_download::{default_model_path, downloaded_model_exists},
     session::Session,
 };
 
 use self::{
     clipboard::Clipboard,
     editor::{
-        connect_close, connect_copy, connect_correction, connect_editing, finish_correction,
-        load_clipboard,
+        connect_close, connect_copy, connect_correction, connect_editing, load_clipboard,
+        poll_correction,
     },
+    model_setup::ModelSetup,
     shortcuts::ShortcutBindings,
     window::{InitialPlacement, activate_window},
 };
 
 slint::include_modules!();
 
-struct Runtime {
-    correction: Option<(CorrectionWorker, Receiver<CorrectionReply>)>,
-    download: Option<ModelDownload>,
-    engine_timeouts: EngineTimeouts,
-    prompt: &'static str,
+enum Runtime {
+    Unavailable,
+    Setup(ModelSetup),
+    Ready(CorrectionWorker),
 }
 
 pub(crate) fn run(
@@ -77,8 +79,13 @@ pub(crate) fn run(
             _ => "config-unavailable",
         })
     });
-    if let Err(status) = &config {
-        editor.set_status(status.as_str().into());
+    match config
+        .as_ref()
+        .map_or_else(|_| Theme::default(), Config::theme)
+    {
+        Theme::System => (),
+        Theme::Light => editor.invoke_force_light_theme(),
+        Theme::Dark => editor.invoke_force_dark_theme(),
     }
     let shortcuts = config.as_ref().map_or_else(
         |_| ShortcutBindings::default(),
@@ -94,65 +101,38 @@ pub(crate) fn run(
             })
         },
     );
-    editor.set_download_model_label(localizer.text("download-model").into());
-    editor.set_editor_label(localizer.text("text-to-correct").into());
-    editor.set_correct_label(
-        localizer
-            .with_arg("correct-button", "shortcut", &shortcuts.correct)
-            .into(),
-    );
-    editor.set_copy_label(
-        localizer
-            .with_arg("copy-button", "shortcut", &shortcuts.copy_all)
-            .into(),
-    );
-    editor.set_correct_shortcut(shortcuts.correct);
-    editor.set_copy_all_shortcut(shortcuts.copy_all);
-    editor.set_close_shortcut(shortcuts.close);
+    editor::set_window_labels(&editor, &localizer, shortcuts);
 
-    let runtime = Rc::new(RefCell::new(Runtime {
-        correction: None,
-        download: None,
-        engine_timeouts,
-        prompt,
-    }));
-    let send_correction = match config {
-        Err(status) => Err(status),
-        Ok(config) => match config.model_path {
-            Some(path) => start_correction_worker(&mut runtime.borrow_mut(), path, &localizer),
-            None => {
-                let data_home = env::var_os("XDG_DATA_HOME");
-                let home = env::var_os("HOME");
-                match default_model_path(
-                    data_home.as_deref().map(Path::new),
-                    home.as_deref().map(Path::new),
-                ) {
-                    Some(path) if downloaded_model_exists(&path) => {
-                        start_correction_worker(&mut runtime.borrow_mut(), path, &localizer)
-                    }
-                    Some(path) => {
-                        model_setup::connect_model_download(
-                            &editor,
-                            Rc::clone(&runtime),
-                            path,
-                            &localizer,
-                        );
-                        Err(localizer.text("model-required"))
-                    }
-                    None => Err(localizer.text("model-directory-missing")),
-                }
-            }
-        },
+    let startup = start_runtime(config, &editor, engine_timeouts, prompt, &localizer);
+    let open_error = startup.as_ref().err().cloned();
+    let preload = match &startup {
+        Ok(Runtime::Ready(worker)) => {
+            connect_correction(&editor, &session, Ok(worker.requests.clone()), &localizer);
+            Some(worker.requests.clone())
+        }
+        Err(status) => {
+            editor.set_status(status.as_str().into());
+            connect_correction(&editor, &session, Err(status.clone()), &localizer);
+            None
+        }
+        Ok(_) => None,
     };
+    let runtime = Rc::new(RefCell::new(startup.unwrap_or(Runtime::Unavailable)));
+    {
+        let runtime = Rc::clone(&runtime);
+        let editor_ref = editor.as_weak();
+        let localizer = Rc::clone(&localizer);
+        editor.on_start_model_setup(move || {
+            if let Some(editor) = editor_ref.upgrade()
+                && let Runtime::Setup(setup) = &mut *runtime.borrow_mut()
+            {
+                setup.start_attempt(&editor, engine_timeouts, prompt, &localizer);
+            }
+        });
+    }
 
-    connect_editing(&editor, &session);
-    connect_initial_window_events(
-        &editor,
-        send_correction.as_ref().ok().cloned(),
-        started_at,
-        initial_placement,
-    );
-    connect_correction(&editor, &session, send_correction, &localizer);
+    connect_editing(&editor, &session, &localizer);
+    connect_initial_window_events(&editor, preload, started_at, initial_placement);
     connect_copy(&editor, &session, Rc::clone(&clipboard), &localizer);
     connect_close(&editor, &session, &localizer);
 
@@ -170,6 +150,9 @@ pub(crate) fn run(
         match activation_listener.activation_pending() {
             Ok(true) => {
                 load_clipboard(&editor, &session, &clipboard, &localizer);
+                if let Some(status) = &open_error {
+                    editor.set_status(status.as_str().into());
+                }
                 editor.invoke_focus_editor();
                 if let Err(error) = activate_window(editor.window()) {
                     log::warn!("window_activation_failed error={error}");
@@ -179,66 +162,93 @@ pub(crate) fn run(
             Err(error) => log::warn!("activation_receive_failed error={:?}", error.kind()),
         }
         let mut runtime = timer_runtime.borrow_mut();
-        if let Some(path) = model_setup::poll_download(&editor, &mut runtime.download, &localizer) {
-            let requests = start_correction_worker(&mut runtime, path, &localizer);
-            match &requests {
-                Ok(requests) => {
-                    let _ = requests.send(WorkerRequest::Preload);
-                    editor.set_status(localizer.text("model-ready").into());
-                }
-                Err(status) => editor.set_status(status.as_str().into()),
-            }
-            connect_correction(&editor, &session, requests, &localizer);
+        if let Runtime::Setup(setup) = &mut *runtime
+            && let Some(worker) = setup.poll(&editor, engine_timeouts, prompt, &localizer)
+        {
+            connect_correction(&editor, &session, Ok(worker.requests.clone()), &localizer);
+            *runtime = Runtime::Ready(worker);
             editor.set_model_setup_required(false);
             editor.invoke_focus_editor();
         }
-        if let Some((_, results)) = &runtime.correction {
-            match results.try_recv() {
-                Ok((id, result)) => finish_correction(&editor, &session, id, result, &localizer),
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    let id = session.borrow().active_request();
-                    if let Some(id) = id {
-                        finish_correction(
-                            &editor,
-                            &session,
-                            id,
-                            Err(CorrectionError::WorkerStopped),
-                            &localizer,
-                        );
-                    }
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => (),
-            }
+        if let Runtime::Ready(worker) = &*runtime {
+            poll_correction(&editor, &session, worker, &localizer);
         }
     });
     editor.invoke_focus_editor();
+    load_desktop_animation_preference(&editor);
     let result = editor.run();
     drop(timer);
-    let mut runtime = runtime.borrow_mut();
-    if let Some(download) = runtime.download.take() {
-        download.cancel();
-    }
-    if let Some((worker, _)) = runtime.correction.take()
-        && worker.shutdown().is_err()
-    {
-        log::error!("correction_worker_panicked");
+    match std::mem::replace(&mut *runtime.borrow_mut(), Runtime::Unavailable) {
+        Runtime::Setup(setup) => setup.shutdown(),
+        Runtime::Ready(worker) => stop_correction_worker(worker),
+        Runtime::Unavailable => (),
     }
     result
 }
 
-fn start_correction_worker(
-    runtime: &mut Runtime,
-    path: PathBuf,
+fn start_runtime(
+    config: Result<Config, String>,
+    editor: &Editor,
+    timeouts: EngineTimeouts,
+    prompt: &'static str,
     localizer: &Localizer,
-) -> Result<Sender<WorkerRequest>, String> {
-    let (worker, results) = CorrectionWorker::start(path, runtime.engine_timeouts, runtime.prompt)
-        .map_err(|error| {
-            log::error!("correction_worker_start_failed error={:?}", error.kind());
-            localizer.with_arg("correction-worker-start-failed", "detail", error)
-        })?;
-    let requests = worker.requests.clone();
-    runtime.correction = Some((worker, results));
-    Ok(requests)
+) -> Result<Runtime, String> {
+    let path = if let Some(path) = config?.model_path {
+        if !valid_model_path(&path) {
+            return Err(error_messages::correction_error(
+                &CorrectionError::InvalidModelPath,
+                localizer,
+            ));
+        }
+        path
+    } else {
+        let data_home = env::var_os("XDG_DATA_HOME");
+        let home = env::var_os("HOME");
+        let path = default_model_path(
+            data_home.as_deref().map(Path::new),
+            home.as_deref().map(Path::new),
+        )
+        .ok_or_else(|| localizer.text("model-directory-missing"))?;
+        if !downloaded_model_exists(&path) {
+            return Ok(Runtime::Setup(ModelSetup::new(editor, path, localizer)));
+        }
+        path
+    };
+    CorrectionWorker::start(path, timeouts, prompt)
+        .map(Runtime::Ready)
+        .map_err(|error| error_messages::worker_start_error(&error, localizer))
+}
+
+fn load_desktop_animation_preference(editor: &Editor) {
+    let gnome = env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("GNOME"))
+    });
+    if !gnome {
+        return;
+    }
+    let editor = editor.as_weak();
+    if let Err(error) = thread::Builder::new()
+        .name("animation-preference".into())
+        .spawn(move || {
+            let enabled = Command::new("gsettings")
+                .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+                .output()
+                .is_ok_and(|output| output.status.success() && output.stdout == b"true\n");
+            let _ = editor.upgrade_in_event_loop(move |editor| {
+                editor.set_animations_enabled(enabled);
+            });
+        })
+    {
+        log::warn!("animation_preference_thread_failed error={error}");
+    }
+}
+
+fn stop_correction_worker(worker: CorrectionWorker) {
+    if worker.shutdown().is_err() {
+        log::error!("correction_worker_panicked");
+    }
 }
 
 fn connect_initial_window_events(
@@ -249,6 +259,7 @@ fn connect_initial_window_events(
 ) {
     let mut initial_placement = Some(initial_placement);
     let mut first_redraw = Some(requests);
+    let editor_ref = editor.as_weak();
     editor.window().on_winit_window_event(move |window, event| {
         // Winit reports the initial focus state when the X11 window is mapped.
         if matches!(event, WindowEvent::Focused(_))
@@ -260,10 +271,12 @@ fn connect_initial_window_events(
             && let Some(requests) = first_redraw.take()
         {
             // Winit calls this hook before Slint draws.
-            let _ = slint::invoke_from_event_loop(move || {
+            let _ = editor_ref.upgrade_in_event_loop(move |editor| {
                 log::info!("window_ready ui_ms={}", started_at.elapsed().as_millis());
                 if let Some(requests) = requests {
                     let _ = requests.send(WorkerRequest::Preload);
+                } else if editor.get_model_setup_required() {
+                    editor.invoke_start_model_setup();
                 }
             });
         }

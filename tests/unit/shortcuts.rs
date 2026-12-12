@@ -24,6 +24,8 @@ fn rejects_conflicting_shortcuts_and_preserves_builtin_editing_keys() {
     for settings in [
         "copy_all = 'Control+W'",
         "copy_all = 'Control+C'",
+        "correct = 'Control+Z'",
+        "correct = 'Control+Shift+Z'",
         "correct = 'Return'",
         "close = 'W'",
         "close = 'Control+Unknown'",

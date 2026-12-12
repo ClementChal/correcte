@@ -91,6 +91,12 @@ impl Localizer {
         self.message(id, Some(&args))
     }
 
+    pub(crate) fn word_count(&self, count: usize) -> String {
+        let mut args = FluentArgs::new();
+        args.set("count", count);
+        self.message("editor-word-count", Some(&args))
+    }
+
     fn message(&self, id: &str, args: Option<&FluentArgs<'_>>) -> String {
         self.format(id, args).unwrap_or_else(|| {
             log::error!("localization_failed message_id={id}");

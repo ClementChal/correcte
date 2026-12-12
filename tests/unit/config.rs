@@ -148,3 +148,29 @@ fn rejects_invalid_config_without_rewriting_it() {
         invalid
     );
 }
+
+#[test]
+fn theme_defaults_to_system_and_preserves_other_preferences() {
+    use super::{Theme, parse_config};
+
+    for (setting, expected_theme) in [
+        ("", Theme::System),
+        ("theme = 'system'\n", Theme::System),
+        ("theme = 'light'\n", Theme::Light),
+        ("theme = 'dark'\n", Theme::Dark),
+        ("theme = 'sepia'\n", Theme::System),
+        ("theme = 42\n", Theme::System),
+    ] {
+        let config = parse_config(&format!(
+            "{setting}language = 'fr'\nmodel_path = '/tmp/model.gguf'\n[shortcuts]\nclose = 'Control+Q'\n"
+        ))
+        .expect("theme is validated independently");
+        assert_eq!(config.theme(), expected_theme, "setting {setting:?}");
+        assert_eq!(config.language.as_deref(), Some("fr"));
+        assert_eq!(
+            config.model_path.as_deref(),
+            Some(Path::new("/tmp/model.gguf"))
+        );
+        assert_eq!(config.shortcuts.close.as_deref(), Some("Control+Q"));
+    }
+}

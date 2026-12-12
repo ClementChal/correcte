@@ -3,8 +3,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -43,32 +43,36 @@ pub(crate) fn downloaded_model_exists(path: &Path) -> bool {
 }
 
 pub(crate) struct ModelDownload {
-    bytes_written: Arc<AtomicU64>,
+    status: Arc<Mutex<DownloadStatus>>,
     cancelled: Arc<AtomicBool>,
     thread: JoinHandle<Result<PathBuf, DownloadError>>,
 }
 
 impl ModelDownload {
-    pub(crate) fn start(destination: PathBuf) -> io::Result<Self> {
-        let bytes_written = Arc::new(AtomicU64::new(0));
+    pub(crate) fn start(destination: PathBuf) -> Result<Self, DownloadError> {
+        let status = Arc::new(Mutex::new(DownloadStatus::Preparing));
         let cancelled = Arc::new(AtomicBool::new(false));
-        let thread = thread::Builder::new().spawn({
-            let bytes_written = Arc::clone(&bytes_written);
-            let cancelled = Arc::clone(&cancelled);
-            move || {
-                download_model(&destination, &bytes_written, &cancelled)?;
-                Ok(destination)
-            }
-        })?;
+        let thread = thread::Builder::new()
+            .spawn({
+                let status = Arc::clone(&status);
+                let cancelled = Arc::clone(&cancelled);
+                move || {
+                    download_model(&destination, &cancelled, |update| {
+                        *status.lock().unwrap() = update;
+                    })?;
+                    Ok(destination)
+                }
+            })
+            .map_err(DownloadError::WorkerStart)?;
         Ok(Self {
-            bytes_written,
+            status,
             cancelled,
             thread,
         })
     }
 
-    pub(crate) fn progress(&self) -> f32 {
-        self.bytes_written.load(Ordering::Relaxed) as f32 / MODEL_BYTES as f32
+    pub(crate) fn status(&self) -> DownloadStatus {
+        *self.status.lock().unwrap()
     }
 
     pub(crate) fn is_finished(&self) -> bool {
@@ -87,12 +91,20 @@ impl ModelDownload {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DownloadStatus {
+    Preparing,
+    Downloading(f32),
+    Verifying,
+}
+
 #[derive(Debug)]
 pub(crate) enum DownloadError {
     Cancelled,
     Transfer,
     Integrity,
     LocalFile,
+    WorkerStart(io::Error),
     WorkerStopped,
 }
 
@@ -103,6 +115,7 @@ impl DownloadError {
             Self::Transfer => "transfer",
             Self::Integrity => "integrity",
             Self::LocalFile => "local_file",
+            Self::WorkerStart(_) => "worker_start",
             Self::WorkerStopped => "worker_stopped",
         }
     }
@@ -110,8 +123,8 @@ impl DownloadError {
 
 fn download_model(
     destination: &Path,
-    bytes_written: &AtomicU64,
     cancelled: &AtomicBool,
+    report_status: impl FnMut(DownloadStatus),
 ) -> Result<(), DownloadError> {
     let directory = destination.parent().ok_or(DownloadError::LocalFile)?;
     fs::create_dir_all(directory).map_err(|_| DownloadError::LocalFile)?;
@@ -120,7 +133,7 @@ fn download_model(
         .as_file()
         .try_clone()
         .map_err(|_| DownloadError::LocalFile)?;
-    let mut curl = Command::new("curl")
+    let curl = Command::new("curl")
         .args([
             "--disable",
             "--fail",
@@ -146,9 +159,29 @@ fn download_model(
         .spawn()
         .map_err(|_| DownloadError::Transfer)?;
 
-    let status = wait_for_child(&mut curl, cancelled, || {
+    finish_download(
+        curl,
+        temporary,
+        destination,
+        (MODEL_BYTES, MODEL_SHA256),
+        cancelled,
+        report_status,
+    )
+}
+
+fn finish_download(
+    mut transfer: Child,
+    temporary: NamedTempFile,
+    destination: &Path,
+    expected: (u64, &str),
+    cancelled: &AtomicBool,
+    mut report_status: impl FnMut(DownloadStatus),
+) -> Result<(), DownloadError> {
+    report_status(DownloadStatus::Downloading(0.0));
+    let status = wait_for_child(&mut transfer, cancelled, || {
         if let Ok(metadata) = temporary.as_file().metadata() {
-            bytes_written.store(metadata.len().min(MODEL_BYTES), Ordering::Relaxed);
+            let progress = metadata.len().min(expected.0) as f32 / expected.0 as f32;
+            report_status(DownloadStatus::Downloading(progress));
         }
     })?;
     if !status.success() {
@@ -158,13 +191,8 @@ fn download_model(
             _ => DownloadError::Transfer,
         });
     }
-    bytes_written.store(MODEL_BYTES, Ordering::Relaxed);
-    publish_verified_model(
-        temporary,
-        destination,
-        (MODEL_BYTES, MODEL_SHA256),
-        cancelled,
-    )
+    report_status(DownloadStatus::Verifying);
+    publish_verified_model(temporary, destination, expected, cancelled)
 }
 
 fn publish_verified_model(

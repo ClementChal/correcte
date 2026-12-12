@@ -1,0 +1,84 @@
+import { Theme } from "../theme.slint";
+import { ActionButton } from "../controls.slint";
+import { EditorInput, EditorMenuLabels } from "../editor-input.slint";
+
+export component TextEditorPanel inherits Rectangle {
+    in-out property <string> text <=> editor.text;
+    in property <string> editor-label;
+    in property <EditorMenuLabels> editor-menu-labels;
+    in property <bool> read-only;
+    in property <bool> animations-enabled;
+    in property <string> word-count;
+    in property <bool> copy-enabled;
+    in property <string> copy-label;
+    in property <string> copy-help;
+    in property <bool> undo-visible;
+    in property <bool> undo-enabled;
+    in property <string> undo-label;
+    in property <string> undo-help;
+
+    callback edit-text(string);
+    callback copy-text();
+    callback undo-correction();
+
+    public function focus-input() {
+        editor.focus-input();
+    }
+
+    vertical-stretch: 1;
+    private property <bool> input-focused: editor.has-input-focus || copy.focused || undo.focused;
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    border-color: self.input-focused ? Theme.focus : Theme.input-border;
+    border-width: self.input-focused ? 2px : 1px;
+
+    VerticalLayout {
+        padding: 1px;
+        HorizontalLayout {
+            alignment: end;
+            padding-top: Theme.space-4;
+            padding-right: Theme.space-4;
+            copy := ActionButton {
+                description: root.copy-label;
+                help: root.copy-help;
+                icon: @image-url("../assets/copy.svg");
+                enabled: root.copy-enabled;
+                clicked => { root.copy-text(); }
+            }
+        }
+
+        editor := EditorInput {
+            label: root.editor-label;
+            menu-labels: root.editor-menu-labels;
+            read-only: root.read-only;
+            animations-enabled: root.animations-enabled;
+            edited(text) => { root.edit-text(text); }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+
+        HorizontalLayout {
+            height: 36px;
+            padding-left: Theme.space-12;
+            padding-right: Theme.space-12;
+            spacing: Theme.space-12;
+
+            Text {
+                text: root.word-count;
+                color: Theme.quiet;
+                font-size: Theme.meta-size;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            undo := ActionButton {
+                visible: root.undo-visible;
+                enabled: root.undo-enabled;
+                label: root.undo-label;
+                help: root.undo-help;
+                compact: true;
+                clicked => { root.undo-correction(); }
+            }
+        }
+    }
+}

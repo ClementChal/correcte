@@ -7,7 +7,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use crate::session::{Correction, RequestId};
@@ -21,12 +21,41 @@ pub(crate) type CorrectionReply = (RequestId, Result<String, CorrectionError>);
 
 pub(crate) enum WorkerRequest {
     Preload,
+    Prepare(Sender<Result<(), CorrectionError>>),
     Correct(Correction),
     Shutdown,
 }
 
+#[derive(Debug)]
+pub(crate) enum PreparationError {
+    RequestRejected,
+    WorkerStopped,
+    Engine(CorrectionError),
+}
+
+pub(crate) struct PreparationReply(Receiver<Result<(), CorrectionError>>);
+
+impl PreparationReply {
+    pub(crate) fn request(requests: &Sender<WorkerRequest>) -> Result<Self, PreparationError> {
+        let (reply, result) = mpsc::channel();
+        requests
+            .send(WorkerRequest::Prepare(reply))
+            .map_err(|_| PreparationError::RequestRejected)?;
+        Ok(Self(result))
+    }
+
+    pub(crate) fn poll(&self) -> Option<Result<(), PreparationError>> {
+        match self.0.try_recv() {
+            Ok(result) => Some(result.map_err(PreparationError::Engine)),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(PreparationError::WorkerStopped)),
+            Err(mpsc::TryRecvError::Empty) => None,
+        }
+    }
+}
+
 pub(crate) struct CorrectionWorker {
     pub(crate) requests: Sender<WorkerRequest>,
+    pub(crate) replies: Receiver<CorrectionReply>,
     cancelled: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
@@ -36,7 +65,7 @@ impl CorrectionWorker {
         model_path: PathBuf,
         engine_timeouts: EngineTimeouts,
         prompt: &'static str,
-    ) -> io::Result<(Self, Receiver<CorrectionReply>)> {
+    ) -> io::Result<Self> {
         let (requests, queued) = mpsc::channel();
         let (replies, results) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -51,14 +80,12 @@ impl CorrectionWorker {
                 &worker_cancelled,
             );
         })?;
-        Ok((
-            Self {
-                requests,
-                cancelled,
-                thread,
-            },
-            results,
-        ))
+        Ok(Self {
+            requests,
+            replies: results,
+            cancelled,
+            thread,
+        })
     }
 
     pub(crate) fn shutdown(self) -> thread::Result<()> {
@@ -86,6 +113,12 @@ fn run(
                 if let Err(error) = get_or_start_server(&mut server, model_path) {
                     log::warn!("engine_preload_failed error={}", error.category());
                 }
+                continue;
+            }
+            WorkerRequest::Prepare(reply) => {
+                let result =
+                    prepare_server(&mut server, model_path, engine_timeouts.startup, cancelled);
+                let _ = reply.send(result);
                 continue;
             }
             WorkerRequest::Correct(correction) => correction,
@@ -120,6 +153,21 @@ fn run(
     }
 }
 
+pub(super) fn prepare_server(
+    server: &mut Option<LlamaServer>,
+    model_path: &Path,
+    timeout: Duration,
+    cancelled: &AtomicBool,
+) -> Result<(), CorrectionError> {
+    let result = get_or_start_server(server, model_path)
+        .and_then(|current| current.wait_until_ready(timeout, cancelled));
+    if let Err(error) = &result {
+        log::warn!("engine_preparation_failed error={}", error.category());
+        server.take();
+    }
+    result
+}
+
 fn get_or_start_server<'a>(
     server: &'a mut Option<LlamaServer>,
     model_path: &Path,
@@ -134,3 +182,7 @@ fn get_or_start_server<'a>(
         None => Ok(server.insert(LlamaServer::start(model_path)?)),
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/correction_worker.rs"]
+mod tests;

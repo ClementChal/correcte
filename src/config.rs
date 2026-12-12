@@ -14,6 +14,9 @@ const DEFAULT_CONFIG: &str = r#"# Set this to use a specific local GGUF model.
 # Language for the interface and correction prompt: system, en, fr, es, or de.
 language = "system"
 
+# Window appearance: system, light, or dark.
+theme = "system"
+
 # Optional window shortcuts
 # [shortcuts]
 # correct = "Control+Return"
@@ -25,8 +28,33 @@ language = "system"
 pub(crate) struct Config {
     pub(crate) language: Option<String>,
     pub(crate) model_path: Option<PathBuf>,
+    theme: Option<toml::Value>,
     #[serde(default)]
     pub(crate) shortcuts: ShortcutConfig,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Config {
+    pub(crate) fn theme(&self) -> Theme {
+        match self.theme.as_ref().and_then(toml::Value::as_str) {
+            Some("light") => Theme::Light,
+            Some("dark") => Theme::Dark,
+            Some("system") => Theme::System,
+            _ => {
+                if self.theme.is_some() {
+                    log::warn!("theme_config_invalid");
+                }
+                Theme::System
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default, serde::Deserialize)]

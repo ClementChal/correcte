@@ -1,0 +1,104 @@
+import { Theme } from "theme.slint";
+
+export component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <string> description: root.label;
+    in property <string> help: root.description;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> compact;
+    out property <bool> focused: key.has-focus;
+    callback clicked();
+
+    private property <brush> ink: root.primary ? Theme.primary-ink :
+        root.danger && pointer.has-hover ? Theme.error-ink : Theme.text;
+    private property <bool> pressed: pointer.pressed || key-pressed;
+    private property <bool> key-pressed;
+    min-height: root.primary ? Theme.action-size : root.compact ? 24px : Theme.control-size;
+    preferred-height: self.min-height;
+    min-width: root.primary ? 128px : Theme.control-size;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Theme.radius;
+    border-width: key.has-focus ? 2px : 0px;
+    border-color: root.primary ? Theme.primary-ink : Theme.focus;
+    background: root.primary ? (root.enabled && root.pressed ? Theme.primary.darker(0.14) :
+        root.enabled && pointer.has-hover ? Theme.primary.darker(0.07) : Theme.primary) :
+        root.enabled && root.danger && pointer.has-hover ? Theme.error :
+        root.enabled && root.pressed ? Theme.pressed :
+        root.enabled && pointer.has-hover ? Theme.hover : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+
+    accessible-role: button;
+    accessible-label: root.description;
+    accessible-description: root.help == root.description ? "" : root.help;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: key;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-8;
+        padding-left: root.label == "" ? 0px : root.compact ? Theme.space-8 : Theme.space-12;
+        padding-right: self.padding-left;
+
+        if root.icon.width > 0 : Rectangle {
+            width: 18px;
+            Image {
+                width: 18px;
+                height: 18px;
+                source: root.icon;
+                colorize: root.ink;
+                accessible-role: none;
+            }
+        }
+
+        if root.label != "" : Text {
+            text: root.label;
+            color: root.ink;
+            font-size: root.compact ? Theme.meta-size : Theme.body-size;
+            font-weight: FontWeight.semi-bold;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    pointer := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+
+    key := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                && (event.text == " " || event.text == Key.Return)) {
+                root.key-pressed = true;
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if (root.key-pressed && (event.text == " " || event.text == Key.Return)) {
+                root.key-pressed = false;
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => { root.key-pressed = false; }
+    }
+
+    Tooltip { text: @markdown("\{root.help}"); }
+}
+
+export component Ghost inherits Image {
+    in property <bool> animate;
+    out property <length> lift: root.animate ? Theme.ghost-lift / 2 * (1 - cos(animation-tick() / Theme.ghost-period * 360deg)) : 0px;
+    source: Theme.dark ? @image-url("assets/ghost-spectral.svg") : @image-url("assets/ghost-lichen.svg");
+    accessible-role: none;
+}

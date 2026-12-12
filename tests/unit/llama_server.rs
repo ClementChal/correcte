@@ -2,6 +2,7 @@ use std::{
     io::{BufRead, BufReader, ErrorKind, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::Path,
+    process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
@@ -9,7 +10,8 @@ use std::{
 
 use serde_json::Value;
 
-use super::{CorrectionError, request_correction, wait_until_ready};
+use super::{CorrectionError, LlamaServer, request_correction, wait_until_ready};
+use crate::correction::worker::prepare_server;
 use crate::{correction::prompt_for, i18n::Language};
 
 fn read_request(stream: &UnixStream) -> (String, Vec<u8>) {
@@ -232,4 +234,32 @@ fn cancellation_closes_an_active_request() {
             assert!(matches!(result, Err(CorrectionError::Cancelled)));
         },
     );
+}
+
+#[test]
+fn preparation_timeout_reaps_the_running_server_and_removes_its_socket_directory() {
+    let child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let process = std::path::PathBuf::from(format!("/proc/{}", child.id()));
+    let socket_directory = tempfile::tempdir_in("/tmp").unwrap();
+    let socket_path = socket_directory.path().to_path_buf();
+    let mut server = Some(LlamaServer {
+        child,
+        socket_directory,
+    });
+
+    let result = prepare_server(
+        &mut server,
+        Path::new("unused.gguf"),
+        Duration::from_millis(150),
+        &AtomicBool::new(false),
+    );
+
+    assert!(matches!(result, Err(CorrectionError::StartupTimeout)));
+    assert!(server.is_none());
+    assert!(!process.exists());
+    assert!(!socket_path.exists());
 }
