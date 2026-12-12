@@ -10,20 +10,50 @@ fluent-bundle = "0.16"
 # Keep the first-redraw hook on the same backend version as Slint.
 i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 log = "0.4"
-nix = { version = "0.32", default-features = false, features = ["fs", "socket", "user"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
-signal-hook = { version = "0.4.6", default-features = false }
+sha2 = "0.10"
 slint = { version = "=1.19.1", default-features = false, features = [
     "accessibility",
-    "backend-winit-x11",
     "compat-1-2",
     "renderer-software",
 ] }
 sys-locale = "0.3.2"
 tempfile = "3.27.0"
 toml = { version = "1.2.3", features = ["serde"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["fs", "socket", "user"] }
+signal-hook = { version = "0.4.6", default-features = false }
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit-x11"] }
 x11rb = "0.13"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit"] }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt", "time", "net", "macros"] }
+getrandom = "0.3"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

@@ -1,7 +1,12 @@
+use super::{
+    catalog::{MODEL_BYTES, MODEL_SHA256, MODEL_URL},
+    integrity, transfer,
+};
+use crate::platform::child_process::ManagedChild;
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
+    process::ExitStatus,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -9,38 +14,8 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-
 use tempfile::NamedTempFile;
-
-const MODEL_FILENAME: &str = "qwen2.5-3b-instruct-q4_k_m.gguf";
-const MODEL_URL: &str = concat!(
-    "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/",
-    "cc1e68eea5f05f88f41a6de1fc73110178f23715/qwen2.5-3b-instruct-q4_k_m.gguf"
-);
-const MODEL_BYTES: u64 = 2_104_932_768;
-const MODEL_SHA256: &str = "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d";
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(100);
-
-pub(crate) fn default_model_path(data_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
-    let directory = data_home
-        .filter(|path| path.is_absolute())
-        .map(Path::to_path_buf)
-        .or_else(|| {
-            home.filter(|path| path.is_absolute())
-                .map(|path| path.join(".local/share"))
-        })?;
-    Some(
-        directory
-            .join("correcte")
-            .join("models")
-            .join(MODEL_FILENAME),
-    )
-}
-
-pub(crate) fn downloaded_model_exists(path: &Path) -> bool {
-    path.metadata()
-        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == MODEL_BYTES)
-}
 
 pub(crate) struct ModelDownload {
     status: Arc<Mutex<DownloadStatus>>,
@@ -129,35 +104,7 @@ fn download_model(
     let directory = destination.parent().ok_or(DownloadError::LocalFile)?;
     fs::create_dir_all(directory).map_err(|_| DownloadError::LocalFile)?;
     let temporary = NamedTempFile::new_in(directory).map_err(|_| DownloadError::LocalFile)?;
-    let output = temporary
-        .as_file()
-        .try_clone()
-        .map_err(|_| DownloadError::LocalFile)?;
-    let curl = Command::new("curl")
-        .args([
-            "--disable",
-            "--fail",
-            "--silent",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--connect-timeout",
-            "15",
-            "--speed-limit",
-            "1024",
-            "--speed-time",
-            "30",
-            "--max-filesize",
-        ])
-        .arg(MODEL_BYTES.to_string())
-        .arg(MODEL_URL)
-        .stdin(Stdio::null())
-        .stdout(output)
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| DownloadError::Transfer)?;
+    let curl = transfer::start(&temporary, MODEL_URL, MODEL_BYTES)?;
 
     finish_download(
         curl,
@@ -170,7 +117,7 @@ fn download_model(
 }
 
 fn finish_download(
-    mut transfer: Child,
+    mut transfer: ManagedChild,
     temporary: NamedTempFile,
     destination: &Path,
     expected: (u64, &str),
@@ -202,30 +149,7 @@ fn publish_verified_model(
     cancelled: &AtomicBool,
 ) -> Result<(), DownloadError> {
     let file = temporary.reopen().map_err(|_| DownloadError::LocalFile)?;
-    let metadata = file.metadata().map_err(|_| DownloadError::LocalFile)?;
-    if metadata.len() != expected_bytes {
-        return Err(DownloadError::Integrity);
-    }
-
-    let mut checksum = Command::new("sha256sum")
-        .stdin(file)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| DownloadError::LocalFile)?;
-    if !wait_for_child(&mut checksum, cancelled, || {})?.success() {
-        return Err(DownloadError::LocalFile);
-    }
-    let output = checksum
-        .wait_with_output()
-        .map_err(|_| DownloadError::LocalFile)?;
-    if String::from_utf8_lossy(&output.stdout)
-        .split_whitespace()
-        .next()
-        != Some(expected_sha256)
-    {
-        return Err(DownloadError::Integrity);
-    }
+    integrity::verify(file, (expected_bytes, expected_sha256), cancelled)?;
     temporary
         .as_file()
         .sync_all()
@@ -240,7 +164,7 @@ fn publish_verified_model(
 }
 
 fn wait_for_child(
-    child: &mut Child,
+    child: &mut ManagedChild,
     cancelled: &AtomicBool,
     mut update_progress: impl FnMut(),
 ) -> Result<ExitStatus, DownloadError> {
@@ -255,11 +179,10 @@ fn wait_for_child(
         }
         thread::sleep(PROCESS_POLL_INTERVAL);
     };
-    let _ = child.kill();
-    let _ = child.wait();
+    let _ = child.terminate_and_wait();
     Err(error)
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/model_download.rs"]
+#[path = "../../tests/unit/model/download.rs"]
 mod tests;

@@ -1,0 +1,49 @@
+# Windows port verification
+
+Implementation branch: `feat/windows-port-ci`. These results describe local verification of the port. They do not certify a native Windows build or an executed GitHub Actions run.
+
+## Checks completed
+
+- Rust formatting and Linux Clippy with warnings denied passed.
+- The Linux test suite passed 57 tests, including common protocol, model integrity, cancellation, configuration, session and native adapter cases. Unix socket tests require permission to bind local sockets.
+- All Windows MSVC application and test targets passed cross-target Clippy with warnings denied. This checks types and lints; it does not link or execute Windows programs.
+- The refactored Debian build completed on Debian 13 amd64, including a clean llama.cpp CPU build at the pinned revision. The resulting package contains the application, engine, CPU backends and license notices.
+- The installed package passed the Debian Docker smoke with networking disabled. Both the engine and the Xvfb/Openbox application corrected the real-model fixture. The application used the packaged engine despite a decoy in PATH and stopped it on close.
+- A separate isolated X11 application check passed correction, copy, undo, secondary activation with clipboard reload, one-engine behavior and shutdown. It was repeated inside a network namespace without external networking. Logs excluded the synthetic input.
+- Actionlint 1.7.12 and the shell and PowerShell syntax checks passed. PowerShell was checked with version 7.7.1.
+- Portable Windows bundle checks rejected incomplete and incompatible bundles and confirmed that repeated packaging leaves the source bundle unchanged, using a simulated ISCC executable.
+- A simulated GitHub API validated draft creation and repeat uploads, and rejection of published releases and unqualified artifacts. No GitHub publication or tag was performed.
+
+## Independent review fixes
+
+- Windows HTTP now uses Hyper on an explicitly connected Tokio socket. Its exact server-side TCP tuple and process ID are checked before any HTTP bytes. The socket is retained for the request, avoiding a port-replacement race between validation and transmission. Reqwest was replaced only inside this adapter.
+- Added Windows regressions for replacement listeners receiving no confidential bytes, failed preparation cleanup, and engine restart after a conflict or exit.
+- Windows subprocesses inherit an editor-owned kill-on-close Job at process creation, before assignment to their individual Jobs. Tests cover abrupt editor exit, including the suspended startup interval.
+- Activation retries a vanished Windows pipe server within its bounded startup deadline while retaining executable and logon identity checks.
+
+- The Windows engine build embeds a UTF-8 executable manifest so the pinned C++ engine can open model and key-file paths outside the default Windows code page. The installed engine smoke exercises those paths.
+- Windows engine builds start from a clean output directory; CI does not restore cached engine executables or DLLs. Updates remove obsolete DLLs only from the prior validated ownership inventory. A flushed, atomically replaced pending inventory preserves ownership through failed cleanup; a locked-DLL retry is covered by the native installer smoke.
+- The log-directory lock explicitly unlocks before closing, including when a duplicate descriptor remains open. A deterministic regression covers this case. The Linux activation test waits for bounded kernel socket release after concurrent fork/exec instead of assuming immediate release.
+
+The Windows regressions have been cross-checked, not executed natively.
+
+## Design choices
+
+- One application crate and capability-specific adapters keep native details outside session and protocol logic. Work was grouped by subsystem on a dedicated local branch to avoid overlapping edits; the branch remains available for review.
+- Hyper replaced Reqwest inside the Windows adapter to validate the actual connected socket before sending confidential data. Reverting that choice requires equivalent socket-ownership protection.
+- The flat Windows bundle is independent of Inno Setup. A future installer can consume it without changing application code, but must preserve existing installation identity and ownership cleanup during migration.
+- Windows engine outputs are rebuilt rather than accepted from a binary cache. This costs build time and avoids trusting unvalidated DLLs.
+- Installer cleanup retains a durable ownership journal until completion. Unknown user files and all external model/configuration data remain outside deletion scope.
+
+## Checks still required
+
+Follow the [qualification checklist](windows/VALIDATION.md) before publishing. In particular:
+
+1. Run the native Windows CI tests, MSVC build, real Inno Setup compilation and installer smokes.
+2. Qualify Windows 11 with a standard clean user profile, without Rust, Visual Studio or a separately installed MSVC runtime.
+3. Check shortcut focus, minimized restoration, mixed DPI, themes, languages, IME and accessibility on a real Windows desktop.
+4. Check first download and retry, correction with the network disconnected, updates and uninstall with model/configuration preserved.
+5. Check Debian GNOME/X11 behavior and opening latency on the reference desktop. Xvfb/Openbox does not qualify GNOME-specific focus or performance.
+6. Exercise GitHub Actions with a PR and a test tag. Confirm failures block the draft, reruns update drafts only, and published assets remain unchanged.
+
+The installer is unsigned and automatic updates are outside this version's scope. No Arch, Wayland or macOS support is declared by this verification.

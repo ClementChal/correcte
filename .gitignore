@@ -1,5 +1,6 @@
 # Rust build artifacts
 target/
+/dist/
 /debug/
 *.rs.bk
 *.pdb
@@ -10,4 +11,5 @@ rustc-ice-*.txt
 /.idea/
 /.codegraph/
 /.archify/
+/.superpowers/
 /docs/

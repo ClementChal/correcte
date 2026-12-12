@@ -2,11 +2,10 @@
 #[path = "../tests/unit/logging.rs"]
 mod tests;
 use std::{
-    env,
     error::Error,
     fs::{self, File, OpenOptions, TryLockError},
     io,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use flexi_logger::{
@@ -20,7 +19,16 @@ const ROTATION_BYTES: u64 = 1024 * 1024;
 
 pub(crate) struct Logging {
     logger: LoggerHandle,
-    _lock: File,
+    _lock: DirectoryLock,
+}
+
+struct DirectoryLock(File);
+
+impl Drop for DirectoryLock {
+    fn drop(&mut self) {
+        // A forked child can briefly retain the descriptor until exec.
+        let _ = self.0.unlock();
+    }
 }
 
 impl Drop for Logging {
@@ -29,12 +37,16 @@ impl Drop for Logging {
     }
 }
 
-pub(crate) fn init(level: log::LevelFilter, localizer: &Localizer) -> Option<Logging> {
-    let Some(directory) = log_directory() else {
+pub(crate) fn init(
+    directory: Option<&Path>,
+    level: log::LevelFilter,
+    localizer: &Localizer,
+) -> Option<Logging> {
+    let Some(directory) = directory else {
         eprintln!("{}", localizer.text("log-no-directory"));
         return None;
     };
-    start_in(&directory, level).unwrap_or_else(|error| {
+    start_in(directory, level).unwrap_or_else(|error| {
         eprintln!("{}", localizer.with_arg("log-unavailable", "detail", error));
         None
     })
@@ -53,28 +65,7 @@ fn start_in(directory: &Path, level: log::LevelFilter) -> Result<Option<Logging>
     }))
 }
 
-fn log_directory() -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    let directory = env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| env::home_dir().map(|home| home.join(".local/state")))?
-        .join("correcte/logs");
-
-    #[cfg(target_os = "macos")]
-    let directory = env::home_dir()?.join("Library/Logs/Correcte");
-
-    #[cfg(target_os = "windows")]
-    let directory = PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Correcte/logs");
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    return None;
-
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    directory.is_absolute().then_some(directory)
-}
-
-fn claim_log_directory(directory: &Path) -> io::Result<Option<File>> {
+fn claim_log_directory(directory: &Path) -> io::Result<Option<DirectoryLock>> {
     fs::create_dir_all(directory)?;
     let lock = OpenOptions::new()
         .read(true)
@@ -83,7 +74,7 @@ fn claim_log_directory(directory: &Path) -> io::Result<Option<File>> {
         .truncate(false)
         .open(directory.join("correcte.lock"))?;
     match lock.try_lock() {
-        Ok(()) => Ok(Some(lock)),
+        Ok(()) => Ok(Some(DirectoryLock(lock))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(error),
     }

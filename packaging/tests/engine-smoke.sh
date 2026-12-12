@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 root=$(mktemp -d)
-trap 'kill "$engine_pid" 2>/dev/null || true; tail -12 "$root/engine.log"' EXIT
+trap 'kill "${engine_pid:-}" 2>/dev/null || true; tail -12 "$root/engine.log"; rm -rf "$root"' EXIT
 socket="$root/llama.sock"
-/usr/lib/correcte/llama-server --host "$socket" --model "${MODEL_PATH:-/test-model.gguf}" \
+"${ENGINE_PATH:-/usr/lib/correcte/llama-server}" --host "$socket" --model "${MODEL_PATH:-/test-model.gguf}" \
     --offline --n-gpu-layers 0 --ctx-size 4096 --parallel 1 --no-webui > "$root/engine.log" 2>&1 &
 engine_pid=$!
 for attempt in $(seq 1 100); do

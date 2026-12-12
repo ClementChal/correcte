@@ -61,6 +61,23 @@ fn a_second_instance_cannot_claim_the_same_log_directory() {
 }
 
 #[test]
+#[cfg(unix)]
+fn dropping_the_directory_lock_releases_it_while_a_duplicate_is_open() {
+    let directory = tempfile::tempdir().expect("temporary log directory");
+    let lock = claim_log_directory(directory.path())
+        .expect("open lock file")
+        .expect("claim log directory");
+    let duplicate = lock.0.try_clone().expect("duplicate lock file descriptor");
+    drop(lock);
+    assert!(
+        claim_log_directory(directory.path())
+            .expect("open lock file")
+            .is_some()
+    );
+    drop(duplicate);
+}
+
+#[test]
 fn a_log_directory_that_is_a_file_returns_an_error() {
     let file = tempfile::NamedTempFile::new().expect("temporary file");
     assert!(claim_log_directory(file.path()).is_err());

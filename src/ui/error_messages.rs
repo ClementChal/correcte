@@ -1,9 +1,9 @@
-use std::io::{self, ErrorKind};
+use std::io;
 
 use crate::{
-    correction::{CorrectionError, PreparationError},
+    correction::{CorrectionError, CorrectionErrorCategory, PreparationError},
     i18n::Localizer,
-    model_download::DownloadError,
+    model::DownloadError,
 };
 
 pub(super) fn download_error(error: DownloadError, localizer: &Localizer) -> String {
@@ -41,36 +41,21 @@ pub(super) fn preparation_error(error: PreparationError, localizer: &Localizer) 
 }
 
 pub(super) fn correction_error(error: &CorrectionError, localizer: &Localizer) -> String {
-    localizer.text(match error {
-        CorrectionError::InvalidModelPath => "correction-invalid-model-path",
-        CorrectionError::SocketDirectory(error) => {
-            return localizer.with_arg("correction-socket-directory-failed", "detail", error);
-        }
-        CorrectionError::StartServer(error) if error.kind() == ErrorKind::NotFound => {
-            "correction-engine-missing"
-        }
-        CorrectionError::StartServer(error) => {
-            return localizer.with_arg("correction-engine-start-failed", "detail", error);
-        }
-        CorrectionError::MonitorServer(error) => {
-            return localizer.with_arg("correction-engine-monitor-failed", "detail", error);
-        }
-        CorrectionError::ServerExited(status) => {
-            return localizer.with_arg("correction-engine-exited", "detail", status);
-        }
-        CorrectionError::MissingCurl => "correction-curl-missing",
-        CorrectionError::CurlIo(error) => {
-            return localizer.with_arg("correction-io-failed", "detail", error);
-        }
-        CorrectionError::StartupTimeout => "correction-startup-timeout",
-        CorrectionError::RequestTimeout => "correction-request-timeout",
-        CorrectionError::Http => "correction-http-error",
-        CorrectionError::InvalidResponse => "correction-invalid-response",
-        CorrectionError::IncompleteResponse => "correction-incomplete-response",
-        CorrectionError::CurlExited(status) => {
-            return localizer.with_arg("correction-communication-failed", "detail", status);
-        }
-        CorrectionError::WorkerStopped => "correction-worker-stopped",
-        CorrectionError::Cancelled => "correction-cancelled",
-    })
+    use CorrectionErrorCategory::*;
+    let key = match error.category() {
+        InvalidModelPath => "correction-invalid-model-path",
+        EngineMissing => "correction-engine-missing",
+        EngineStart => "correction-engine-start-failed",
+        EngineMonitor => "correction-engine-monitor-failed",
+        EngineExited => "correction-engine-exited",
+        Communication => "correction-communication-failed",
+        StartupTimeout => "correction-startup-timeout",
+        RequestTimeout => "correction-request-timeout",
+        Http => "correction-http-error",
+        InvalidResponse => "correction-invalid-response",
+        IncompleteResponse => "correction-incomplete-response",
+        WorkerStopped => "correction-worker-stopped",
+        Cancelled => "correction-cancelled",
+    };
+    localizer.with_arg(key, "detail", error)
 }

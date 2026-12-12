@@ -1,0 +1,54 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$BundleDirectory,
+    [Parameter(Mandatory)][string]$OutputDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+$packager = "$PSScriptRoot/../windows/package-inno.ps1"
+$bundle = (Resolve-Path -LiteralPath $BundleDirectory).Path
+$scratch = Join-Path ([IO.Path]::GetTempPath()) "Correcte bundle $([guid]::NewGuid())"
+$null = New-Item -ItemType Directory -Path $scratch
+function Get-BundleHashes {
+    Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName | ForEach-Object {
+        "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+    }
+}
+
+try {
+    Copy-Item -LiteralPath $bundle -Destination "$scratch/incomplete" -Recurse
+    Copy-Item -LiteralPath $bundle -Destination "$scratch/incompatible" -Recurse
+    Copy-Item -LiteralPath $bundle -Destination "$scratch/invalid-inventory" -Recurse
+    Remove-Item -LiteralPath "$scratch/incomplete/llama-server.exe"
+    $manifestPath = "$scratch/incompatible/bundle.json"
+    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+    $manifest.target = 'incompatible'
+    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath
+    $invalidInventory = "$scratch/invalid-inventory/engine-dlls.txt"
+    Set-Content -LiteralPath $invalidInventory -Value @('ggml-cpu-x64.dll', '../unrelated.dll') -Encoding ascii
+    $manifestPath = "$scratch/invalid-inventory/bundle.json"
+    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable
+    $manifest.files['engine-dlls.txt'] = (Get-FileHash -LiteralPath $invalidInventory).Hash.ToLowerInvariant()
+    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath
+    foreach ($case in 'incomplete', 'incompatible', 'invalid-inventory') {
+        $rejected = $false
+        try { & $packager -BundleDirectory "$scratch/$case" -OutputDirectory "$scratch/output" }
+        catch {
+            $expected = @{
+                incomplete = 'differs from its manifest'
+                incompatible = 'bundle metadata'
+                'invalid-inventory' = 'DLL inventory'
+            }
+            if ($_.Exception.Message -notmatch $expected[$case]) { throw }
+            $rejected = $true
+        }
+        if (-not $rejected) { throw "Packager accepted the $case bundle." }
+    }
+
+    $before = Get-BundleHashes
+    & $packager -BundleDirectory $bundle -OutputDirectory "$scratch/repeat"
+    & $packager -BundleDirectory $bundle -OutputDirectory $OutputDirectory
+    if (Compare-Object $before (Get-BundleHashes)) { throw 'Packager modified the source bundle.' }
+} finally {
+    Remove-Item -LiteralPath $scratch -Recurse -Force
+}

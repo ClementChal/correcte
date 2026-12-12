@@ -1,0 +1,37 @@
+# Correcte on Windows
+
+Correcte targets Windows 11 x64. Download and run **Correcte-Setup-VERSION-x86_64.exe** from GitHub Releases. Setup installs for the current Windows user in **%LOCALAPPDATA%\Programs\Correcte** and adds a Start menu shortcut. The desktop shortcut is optional. Windows may show a SmartScreen warning because the Setup and app are unsigned.
+
+Open Correcte from Start. On first launch, Correcte downloads and verifies its 2.1 GB model. After that, correction runs offline. To assign a keyboard shortcut, right-click the Correcte shortcut, open **Properties**, then set **Shortcut key**. If Correcte is open, launching the shortcut reuses the active window and reads the clipboard again.
+
+Close Correcte before running a newer Setup. A running copy of Correcte or its engine blocks replacement. To remove the app, use **Settings → Apps → Installed apps → Correcte → Uninstall**. Setup and uninstall preserve these user files.
+
+| Data | Location |
+| --- | --- |
+| Configuration | `%APPDATA%\Correcte\config.toml` |
+| Downloaded models | `%LOCALAPPDATA%\Correcte\models` |
+| Logs | `%LOCALAPPDATA%\Correcte\logs` |
+
+## Build on Windows
+
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, Git, Rustup, PowerShell 7.4 or newer, CMake and Ninja. Use an x64 Developer PowerShell from the repository root. The root toolchain file pins the Rust compiler. The Windows build clears the previous CMake output and uses static MSVC runtimes with baseline x64 and CPU-specific backend DLLs. Staging checks the engine's embedded UTF-8 manifest for model and key paths.
+
+```powershell
+./packaging/windows/enter-msvc.ps1
+rustup target add x86_64-pc-windows-msvc
+$revision = (Get-Content -Raw packaging/engine-revision.txt).Trim()
+git clone https://github.com/ggml-org/llama.cpp.git ../llama.cpp
+git -C ../llama.cpp checkout --detach $revision
+$env:CMAKE_BUILD_PARALLEL_LEVEL = '4'
+./packaging/windows/build.ps1 -EngineSource ../llama.cpp
+$version = ((cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object name -EQ 'correcte').version
+./packaging/windows/stage.ps1 -Application target/x86_64-pc-windows-msvc/release/correcte.exe -EngineDirectory target/dist/windows-x86_64/llama-cpu/bin -EngineSource ../llama.cpp -Version $version -EngineRevision $revision
+```
+
+To package a staged bundle on any Windows build machine, install the pinned Inno Setup 6.7.0. Add ISCC.exe to PATH for a custom Inno install location. Copy or download the whole bundle directory. The packager verifies the target, metadata, notices, DLL inventory, and file hashes before invoking ISCC. Setup preserves the prior inventory until it removes obsolete bundle DLLs. If a DLL is locked, close the program that holds it and run Setup again.
+
+```powershell
+./packaging/windows/package-inno.ps1 -BundleDirectory target/dist/windows-x86_64/bundle -OutputDirectory dist
+```
+
+The same bundle can be used to rebuild Setup without Cargo, CMake, or llama.cpp source. GitHub Actions downloads Inno Setup upstream and checks the published installer hash. Qualify the result on a fresh Windows 11 profile before release. See the [Windows and Debian validation guide](VALIDATION.md) in the repository.

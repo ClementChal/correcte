@@ -14,21 +14,21 @@
 
 ## Install
 
-Correcte targets **Debian 13 on amd64 (x86-64)** with a GNOME X11 session. The Debian package includes the CPU correction engine.
+Correcte targets **Debian 13 amd64** with GNOME on X11 and **Windows 11 x64**. Both packages include the CPU correction engine. See [GitHub Releases](https://github.com/ClementChal/correcte/releases) for published packages.
 
-The first downloadable package has yet to be published on [GitHub Releases](https://github.com/ClementChal/correcte/releases). In the meantime, follow the [Debian build guide](packaging/README.md#build-the-debian-package). Install the generated package from the repository root.
+### Debian
 
-```sh
-sudo apt install ./target/debian/correcte_0.1.0-1_amd64.deb
-```
+Download the `.deb` and install it with `sudo apt install ./correcte_0.1.0-1_amd64.deb` from the download directory, using the downloaded filename. Launch `/usr/bin/correcte`. See the [Debian build guide](packaging/README.md#build-the-debian-package) to build the package yourself.
 
-Once a release includes a `.deb`, download it from **Assets** and run `sudo apt install ./correcte_0.1.0-1_amd64.deb` from the download directory, using the downloaded filename.
+### Windows
 
-Run `/usr/bin/correcte` to open the app. On first launch, Correcte automatically downloads and verifies its default Qwen 2.5 3B model (2.1 GB) unless a model is already installed or configured. When the engine is ready, the editor opens. If setup fails, select **Retry**.
+Download and run `Correcte-Setup-VERSION-x86_64.exe`. Setup installs for your Windows user and creates a Start menu shortcut. The desktop shortcut is optional. Windows may show a SmartScreen warning for the unsigned installer. Open **Correcte** from Start. Remove it through **Settings → Apps → Installed apps → Correcte → Uninstall**. Your settings, models and logs stay in your profile. See the [Windows build guide](packaging/windows/README.md).
+
+On first launch, Correcte downloads and verifies its default Qwen 2.5 3B model (2.1 GB) unless a model is already installed or configured. When the engine is ready, the editor opens. If setup fails, select **Retry**.
 
 ## Use Correcte
 
-1. In GNOME **Settings → Keyboard**, create a custom shortcut for `/usr/bin/correcte`, for example **Ctrl+Alt+K**.
+1. In GNOME **Settings → Keyboard**, create a custom shortcut for `/usr/bin/correcte`. On Windows, open **Properties** on the Correcte shortcut and set **Shortcut key**.
 2. Copy the text you want to correct, then press your shortcut. If Correcte is already open, the shortcut brings it forward and reloads the clipboard.
 3. Edit the text if needed, then select **Correct** or press **Ctrl+Enter**.
 4. Review the result. Select **Copy** or press **Ctrl+Shift+C** to copy the full text, then paste it back into your original app.
@@ -44,7 +44,7 @@ Enter inserts a line break and Ctrl+C copies the current selection.
 
 ## Configure
 
-Correcte creates `~/.config/correcte/config.toml` on first launch. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/correcte/config.toml`. Close and reopen Correcte after making changes.
+Correcte creates `~/.config/correcte/config.toml` on Debian or `%APPDATA%\Correcte\config.toml` on Windows. If you set `XDG_CONFIG_HOME` on Debian, use `$XDG_CONFIG_HOME/correcte/config.toml`. Close and reopen Correcte after making changes.
 
 ```toml
 theme = "system"
@@ -61,14 +61,14 @@ close = "Control+W"
 | --- | --- |
 | `theme` | `system` follows your desktop. Choose `light` for the light theme or `dark` for Graphite. Graphite is the fallback when the desktop reports no preference. |
 | `language` | `system` follows the first supported system language and falls back to English. Choose `en`, `fr`, `es`, or `de` to set the interface and the correction instructions. Correcte preserves the language of your text. |
-| `model_path` | Optional absolute path to a compatible local GGUF. The default model is stored in `$XDG_DATA_HOME/correcte/models/`, usually `~/.local/share/correcte/models/`. |
-| `[shortcuts]` | Override individual editing-window shortcuts. Omitted values keep their defaults. Set the shortcut that opens Correcte in GNOME. |
+| `model_path` | Optional absolute path to a compatible local GGUF. Default location on Debian is `$XDG_DATA_HOME/correcte/models/`, usually `~/.local/share/correcte/models/`. On Windows it is `%LOCALAPPDATA%\Correcte\models`. Use a TOML literal string for a Windows path like `'C:\models\model.gguf'`. |
+| `[shortcuts]` | Override editing-window shortcuts. Omitted values keep their defaults. Configure the launcher shortcut in GNOME or Windows. |
 
 Keep `theme`, `language`, and `model_path` above `[shortcuts]`. Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional `Control` and `Shift`. Correcte rejects duplicate combinations and reserves standard editing shortcuts. Invalid combinations trigger a message and restore the defaults. Escape remains available in addition to the configured close shortcut.
 
 ## Build and troubleshoot
 
-The [Debian guide](packaging/README.md) covers packaging and desktop smoke tests. For a development build on Debian, install a Rust toolchain and the following dependencies, then run these commands from the repository root.
+The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and draft releases. For a development build on Debian, install Rustup and the following dependencies, then run these commands from the repository root.
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig-dev ca-certificates curl
@@ -89,12 +89,11 @@ CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=120
 
 Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and positive whole seconds for each timeout.
 
-On Linux, logs are stored in `$XDG_STATE_HOME/correcte/logs/`, usually `~/.local/state/correcte/logs/`. Correcte keeps the current log and one archive, rotating at around 1 MiB. Logs record timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded. Correcte can still run when the log directory is unavailable or another instance owns the log.
+On Linux, logs are stored in `$XDG_STATE_HOME/correcte/logs/`, usually `~/.local/state/correcte/logs/`. On Windows, logs are in `%LOCALAPPDATA%\Correcte\logs`. Correcte keeps the current log and one archive, rotating at around 1 MiB. Logs record timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded. Correcte can still run when the log directory is unavailable or another instance owns the log.
 
 ## Roadmap
 
 - Evaluate Flatpak for broader Linux distribution after the first release.
-- Release Correcte for Windows.
 - Release Correcte for macOS.
 - Add in-app settings.
 - Let users choose the local correction model from the app.

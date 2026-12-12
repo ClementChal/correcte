@@ -3,13 +3,14 @@ use std::{mem, path::PathBuf};
 use crate::{
     correction::{CorrectionWorker, EngineTimeouts, PreparationReply},
     i18n::Localizer,
-    model_download::{DownloadError, DownloadStatus, ModelDownload},
+    model::{DownloadError, DownloadStatus, ModelDownload},
 };
 
 use super::{Editor, error_messages, stop_correction_worker};
 
 pub(super) struct ModelSetup {
     destination: PathBuf,
+    engine_program: PathBuf,
     phase: Option<Phase>,
 }
 
@@ -28,11 +29,17 @@ enum Phase {
 }
 
 impl ModelSetup {
-    pub(super) fn new(editor: &Editor, destination: PathBuf, localizer: &Localizer) -> Self {
+    pub(super) fn new(
+        editor: &Editor,
+        destination: PathBuf,
+        engine_program: PathBuf,
+        localizer: &Localizer,
+    ) -> Self {
         editor.set_model_setup_required(true);
         editor.set_model_status(localizer.text("model-setup-waiting").into());
         Self {
             destination,
+            engine_program,
             phase: Some(Phase::Waiting),
         }
     }
@@ -62,6 +69,7 @@ impl ModelSetup {
             Some(Phase::EngineFailed) => Self::start_engine(
                 editor,
                 self.destination.clone(),
+                self.engine_program.clone(),
                 timeouts,
                 prompt,
                 localizer,
@@ -103,7 +111,14 @@ impl ModelSetup {
             Phase::Download { task, .. } => match task.finish() {
                 Ok(path) => {
                     log::info!("model_download_completed");
-                    Self::start_engine(editor, path, timeouts, prompt, localizer)
+                    Self::start_engine(
+                        editor,
+                        path,
+                        self.engine_program.clone(),
+                        timeouts,
+                        prompt,
+                        localizer,
+                    )
                 }
                 Err(error) => download_failed(editor, error, localizer),
             },
@@ -123,12 +138,13 @@ impl ModelSetup {
     fn start_engine(
         editor: &Editor,
         path: PathBuf,
+        engine_program: PathBuf,
         timeouts: EngineTimeouts,
         prompt: &'static str,
         localizer: &Localizer,
     ) -> Phase {
         set_stage(editor, "model-engine-starting", false, localizer);
-        let worker = match CorrectionWorker::start(path, timeouts, prompt) {
+        let worker = match CorrectionWorker::start(path, engine_program, timeouts, prompt) {
             Ok(worker) => worker,
             Err(error) => {
                 return engine_failed(

@@ -1,0 +1,117 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$EngineDirectory,
+    [Parameter(Mandatory)][string]$EngineSource,
+    [Parameter(Mandatory)][string]$Version,
+    [Parameter(Mandatory)][string]$EngineRevision
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$project = (Resolve-Path "$PSScriptRoot/../..").Path
+$metadata = cargo metadata --manifest-path "$project/Cargo.toml" --locked --no-deps --format-version 1 |
+    ConvertFrom-Json
+$cargoVersion = ($metadata.packages | Where-Object name -CEQ 'correcte').version
+if ($Version -cne $cargoVersion -or $Version -cnotmatch '^\d+\.\d+\.\d+$') {
+    throw "Invalid bundle version: $Version (Cargo: $cargoVersion)."
+}
+$revision = (Get-Content -Raw "$PSScriptRoot/../engine-revision.txt").Trim()
+if ($EngineRevision -cne $revision -or (git -C $EngineSource rev-parse HEAD) -cne $revision -or
+    (git -C $EngineSource status --porcelain --untracked-files=no)) {
+    throw "Use an unmodified llama.cpp checkout at $revision."
+}
+
+$destination = "$project/target/dist/windows-x86_64/bundle"
+$scratch = "$destination.$([guid]::NewGuid())"
+$EngineDirectory = (Resolve-Path -LiteralPath $EngineDirectory).Path
+try {
+    $null = New-Item -ItemType Directory -Force "$scratch/licenses"
+    Copy-Item -LiteralPath $Application -Destination "$scratch/correcte.exe"
+    Copy-Item -LiteralPath "$EngineDirectory/llama-server.exe" -Destination $scratch
+
+    $embeddedManifest = "$scratch/engine.manifest"
+    mt.exe -nologo "-inputresource:$scratch/llama-server.exe;#1" "-out:$embeddedManifest"
+    $engineManifest = [xml](Get-Content -Raw -LiteralPath $embeddedManifest)
+    $namespaces = [Xml.XmlNamespaceManager]::new($engineManifest.NameTable)
+    $namespaces.AddNamespace('v1', 'urn:schemas-microsoft-com:asm.v1')
+    $namespaces.AddNamespace('v3', 'urn:schemas-microsoft-com:asm.v3')
+    $namespaces.AddNamespace('settings', 'http://schemas.microsoft.com/SMI/2019/WindowsSettings')
+    $codePage = $engineManifest.SelectSingleNode('/v1:assembly/v3:application/v3:windowsSettings/settings:activeCodePage', $namespaces)
+    if ($codePage.InnerText -cne 'UTF-8') { throw 'The packaged engine must embed a UTF-8 active code page.' }
+    Remove-Item -LiteralPath $embeddedManifest
+
+    # CPU backends load dynamically. Follow PE dependencies from both executables and every CPU variant.
+    $backends = @(Get-ChildItem -LiteralPath $EngineDirectory -Filter 'ggml-cpu-*.dll' -File)
+    if ('ggml-cpu-x64.dll' -notin $backends.Name -or $backends.Count -lt 2) {
+        throw 'Missing generic or optimized ggml CPU backends.'
+    }
+    $backends | Copy-Item -Destination $scratch
+    $pending = [System.Collections.Generic.Queue[System.IO.FileInfo]]::new()
+    Get-ChildItem -LiteralPath $scratch -File | ForEach-Object { $pending.Enqueue($_) }
+    while ($pending.Count -gt 0) {
+        $binary = $pending.Dequeue()
+        $imports = & dumpbin.exe /headers /dependents $binary.FullName
+        if (-not ($imports -match '8664 machine')) {
+            throw "$($binary.Name) is not an x86-64 PE executable."
+        }
+        $imports | Where-Object { $_ -match '^\s+[\w.\-]+\.dll\s*$' } | ForEach-Object {
+            $dll = $_.Trim()
+            if ($dll -match '^(msvcp\d|vcruntime\d|concrt\d|vcomp\d|ucrtbase\.)') {
+                throw "$($binary.Name) needs $dll. Rebuild with the static runtime."
+            }
+            if (Test-Path -LiteralPath "$EngineDirectory/$dll" -PathType Leaf) {
+                if (-not (Test-Path -LiteralPath "$scratch/$dll")) {
+                    Copy-Item -LiteralPath "$EngineDirectory/$dll" -Destination $scratch
+                    $pending.Enqueue((Get-Item -LiteralPath "$scratch/$dll"))
+                }
+            } elseif ($dll -notmatch '^(api|ext)-ms-' -and
+                      -not (Test-Path -LiteralPath "$env:SystemRoot/System32/$dll" -PathType Leaf)) {
+                throw "$($binary.Name) imports missing $dll."
+            }
+        }
+    }
+    Get-ChildItem -LiteralPath $scratch -Filter '*.dll' -File | Sort-Object Name |
+        Select-Object -ExpandProperty Name |
+        Set-Content -LiteralPath "$scratch/engine-dlls.txt" -Encoding ascii
+
+    Copy-Item -LiteralPath "$EngineSource/LICENSE" -Destination "$scratch/licenses/llama.cpp-LICENSE"
+    Copy-Item -LiteralPath "$EngineSource/licenses/LICENSE-jsonhpp" -Destination "$scratch/licenses/llama.cpp-LICENSE-jsonhpp"
+    Copy-Item -LiteralPath "$EngineSource/vendor/cpp-httplib/LICENSE" -Destination "$scratch/licenses/llama.cpp-LICENSE-httplib"
+    Copy-Item -LiteralPath "$project/ui/assets/Basteleur-LICENSE.txt", "$project/ui/assets/Ysabeau-LICENSE.txt" -Destination "$scratch/licenses"
+    Copy-Item -LiteralPath "$PSScriptRoot/README.md" -Destination "$scratch/README.md"
+
+    $previousPath = $env:PATH
+    try {
+        $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
+        $appVersion = & "$scratch/correcte.exe" --version
+        if ($appVersion -cne "correcte $Version") {
+            throw "Application version does not identify $Version."
+        }
+        $engineVersion = & "$scratch/llama-server.exe" --version 2>&1 | Out-String
+        if ($engineVersion -notmatch [regex]::Escape($revision.Substring(0, 7))) {
+            throw "Engine version does not identify $revision."
+        }
+        Write-Host $engineVersion
+    } finally {
+        $env:PATH = $previousPath
+    }
+
+    $files = [ordered]@{}
+    Get-ChildItem -LiteralPath $scratch -Recurse -File | Sort-Object FullName | ForEach-Object {
+        $relative = [IO.Path]::GetRelativePath($scratch, $_.FullName).Replace('\', '/')
+        $files[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    [ordered]@{
+        version = $Version
+        target = 'x86_64-pc-windows-msvc'
+        engine_revision = $revision
+        files = $files
+    } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath "$scratch/bundle.json" -Encoding utf8
+
+    if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+    Move-Item -LiteralPath $scratch -Destination $destination
+    Write-Host "Bundle: $destination"
+} finally {
+    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
