@@ -2,9 +2,9 @@
 
 # Correcte
 
-**Fix spelling, grammar, and punctuation from any app with a clipboard.** Copy your draft, open Correcte with a keyboard shortcut, review the correction, and paste it back where you were writing.
+**Correcte is a desktop spelling and grammar checker powered by local AI.** Copy a draft from any app, open Correcte with a keyboard shortcut, review the spelling, grammar, and punctuation fixes, then paste the result back where you were writing.
 
-Correcte runs the correction model on your computer. Your text stays on your device, and corrections work offline after the first model download.
+**One model download, then fully offline.** Every correction runs on your computer, so your drafts stay private on your device. Running the model locally avoids the network transfers and cloud computing that an online correction would use for each request.
 
 [Install](#install) · [Configure](#configure) · [GitHub Releases](https://github.com/ClementChal/correcte/releases)
 
