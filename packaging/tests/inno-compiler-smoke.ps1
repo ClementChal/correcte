@@ -3,30 +3,45 @@ $resolver = "$PSScriptRoot/../windows/resolve-inno-compiler.ps1"
 $work = Join-Path ([IO.Path]::GetTempPath()) "Correcte compiler épreuve $([guid]::NewGuid())"
 $previousPath = $env:PATH
 try {
-    $null = New-Item -ItemType Directory -Path "$work/first", "$work/second"
-    $first = Join-Path $work 'first/ISCC.exe'
-    $second = Join-Path $work 'second/ISCC.exe'
+    $firstDirectory = Join-Path $work 'first'
+    $secondDirectory = Join-Path $work 'second'
+    $null = New-Item -ItemType Directory -Path $firstDirectory, $secondDirectory
+    $first = Join-Path $firstDirectory 'ISCC.exe'
+    $second = Join-Path $secondDirectory 'ISCC.exe'
     # Discovery only: these fixtures are never executed.
     foreach ($path in $first, $second) {
         Set-Content -LiteralPath $path -Value ''
         if (-not $IsWindows) { chmod +x $path }
     }
+    $first = (Resolve-Path -LiteralPath $first).ProviderPath
+    $second = (Resolve-Path -LiteralPath $second).ProviderPath
     $separator = [IO.Path]::PathSeparator
-    $env:PATH = "$work/first$separator$work/second$separator$previousPath"
+    $env:PATH = "$firstDirectory$separator$secondDirectory$separator$previousPath"
     $candidates = @(Get-Command ISCC.exe -CommandType Application -All)
-    if ($first -notin $candidates.Source -or $second -notin $candidates.Source) {
-        throw 'The test requires two discoverable ISCC executables.'
+    $candidatePaths = @($candidates | ForEach-Object {
+        (Resolve-Path -LiteralPath $_.Source).ProviderPath
+    })
+    if ($first -notin $candidatePaths -or $second -notin $candidatePaths) {
+        throw "The test requires two discoverable ISCC executables. Expected: $first; $second. Found: $($candidatePaths -join '; ')"
     }
 
     $resolved = @(& $resolver)
-    if ($resolved.Count -ne 1 -or $resolved[0] -cne $first) {
+    if ($resolved.Count -ne 1 -or (Resolve-Path -LiteralPath $resolved[0]).ProviderPath -cne $first) {
         throw 'PATH resolution must return exactly the first compiler.'
     }
+    # Discovery may preserve a different spelling of the same filesystem path.
+    $alternateFirst = [IO.Path]::Combine($firstDirectory, '.')
+    $env:PATH = "$alternateFirst$separator$secondDirectory$separator$previousPath"
+    $resolved = @(& $resolver)
+    if ($resolved.Count -ne 1 -or (Resolve-Path -LiteralPath $resolved[0]).ProviderPath -cne $first) {
+        throw 'Equivalent PATH spellings must identify the same compiler.'
+    }
     $resolved = @(& $resolver -CompilerPath $second)
-    if ($resolved.Count -ne 1 -or $resolved[0] -cne $second) {
+    if ($resolved.Count -ne 1 -or (Resolve-Path -LiteralPath $resolved[0]).ProviderPath -cne $second) {
         throw 'The explicit compiler must take precedence over PATH.'
     }
-    foreach ($invalid in "$work/missing/ISCC.exe", "$work/first") {
+    $missing = Join-Path (Join-Path $work 'missing') 'ISCC.exe'
+    foreach ($invalid in $missing, $firstDirectory) {
         $rejected = $false
         try { & $resolver -CompilerPath $invalid }
         catch {
