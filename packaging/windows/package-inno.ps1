@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$BundleDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$CompilerPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,13 +54,7 @@ if ($relativeOutput -eq '.' -or
     throw 'Output directory must be outside the bundle.'
 }
 $null = New-Item -ItemType Directory -Force -Path $output
-$iscc = Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue
-if (-not $iscc) {
-    $compiler = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Inno Setup 6\ISCC.exe"
-    if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Install Inno Setup 6.7.0 or put ISCC.exe on PATH.' }
-} else {
-    $compiler = $iscc.Source
-}
+$compiler = & "$PSScriptRoot/resolve-inno-compiler.ps1" -CompilerPath $CompilerPath
 
 & $compiler "/O$output" "/DAppVersion=$($manifest.version)" "/DBundleDirectory=$bundle" "$PSScriptRoot/inno/correcte.iss"
 $setup = "$output/Correcte-Setup-$($manifest.version)-x86_64.exe"

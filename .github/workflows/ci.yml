@@ -67,6 +67,7 @@ jobs:
           ./packaging/windows/enter-msvc.ps1
           rustup target add x86_64-pc-windows-msvc
           ./packaging/tests/windows-version-smoke.ps1
+          ./packaging/tests/inno-compiler-smoke.ps1
           cargo fmt --all -- --check
           cargo test --locked --target x86_64-pc-windows-msvc
           cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings

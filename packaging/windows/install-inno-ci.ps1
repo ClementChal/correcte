@@ -13,4 +13,4 @@ $result = Start-Process -FilePath $setup -ArgumentList @(
 if ($result.ExitCode -ne 0 -or -not (Test-Path -LiteralPath "$directory/ISCC.exe")) {
     throw "Inno Setup installation failed: exit $($result.ExitCode)."
 }
-$directory >> $env:GITHUB_PATH
+"compiler_path=$(Join-Path $directory 'ISCC.exe')" >> $env:GITHUB_OUTPUT

@@ -35,3 +35,5 @@ To package a staged bundle on any Windows build machine, install the pinned Inno
 ```
 
 The same bundle can be used to rebuild Setup without Cargo, CMake, or llama.cpp source. GitHub Actions downloads Inno Setup upstream and checks the published installer hash. Qualify the result on a fresh Windows 11 profile before release. See the [Windows and Debian validation guide](VALIDATION.md) in the repository.
+
+CI passes the exact compiler path returned by the verified Inno installation. For a local build, use `-CompilerPath 'C:/path/to/ISCC.exe'` to select an installation explicitly. Without this option, the packager selects the first `ISCC.exe` in PATH, then checks the standard Inno Setup 6 location. An invalid explicit path causes an error instead of falling back to another compiler.

@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$BundleDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$CompilerPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,7 +33,7 @@ try {
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath
     foreach ($case in 'incomplete', 'incompatible', 'invalid-inventory') {
         $rejected = $false
-        try { & $packager -BundleDirectory "$scratch/$case" -OutputDirectory "$scratch/output" }
+        try { & $packager -BundleDirectory "$scratch/$case" -OutputDirectory "$scratch/output" -CompilerPath $CompilerPath }
         catch {
             $expected = @{
                 incomplete = 'differs from its manifest'
@@ -46,8 +47,8 @@ try {
     }
 
     $before = Get-BundleHashes
-    & $packager -BundleDirectory $bundle -OutputDirectory "$scratch/repeat"
-    & $packager -BundleDirectory $bundle -OutputDirectory $OutputDirectory
+    & $packager -BundleDirectory $bundle -OutputDirectory "$scratch/repeat" -CompilerPath $CompilerPath
+    & $packager -BundleDirectory $bundle -OutputDirectory $OutputDirectory -CompilerPath $CompilerPath
     if (Compare-Object $before (Get-BundleHashes)) { throw 'Packager modified the source bundle.' }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force

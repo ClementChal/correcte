@@ -160,9 +160,14 @@ jobs:
           name: windows-bundle
           path: bundle
       - name: Install Inno Setup
+        id: inno
         run: ./packaging/windows/install-inno-ci.ps1
       - name: Build installer from bundle and validate it
-        run: ./packaging/tests/windows-package-smoke.ps1 -BundleDirectory bundle -OutputDirectory dist
+        env:
+          INNO_COMPILER: ${{ steps.inno.outputs.compiler_path }}
+        run: |
+          if (-not $env:INNO_COMPILER) { throw 'Inno Setup installation did not return a compiler path.' }
+          ./packaging/tests/windows-package-smoke.ps1 -BundleDirectory bundle -OutputDirectory dist -CompilerPath $env:INNO_COMPILER
       - name: Download the qualification model
         if: inputs.qualify
         run: |
