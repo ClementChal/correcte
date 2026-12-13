@@ -89,7 +89,7 @@ $previousPath = $env:PATH
 Push-Location $env:TEMP
 try {
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-    if ((& $app --version) -cne "correcte $($manifest.version)") {
+    if ((& "$PSScriptRoot/../windows/read-app-version.ps1" -Application $app) -cne "correcte $($manifest.version)") {
         throw 'The packaged app did not report the expected Cargo version.'
     }
     $engineVersion = & $engine --version 2>&1 | Out-String

@@ -15,7 +15,9 @@ test -x "$stage$engine_path"
 test "$(cat "$stage/usr/share/doc/correcte/llama.cpp-revision")" = "$(cat "$project/packaging/engine-revision.txt")"
 version=$(cat "$stage/usr/share/doc/correcte/version")-1
 dpkg --validate-version "$version"
-maintainer=${DEB_MAINTAINER:-$(git -C "$project" log -1 --format='%an <%ae>')}
+# Checkout's temporary Git configuration may not survive between container steps.
+# Trust only this script's repository, only for this metadata lookup.
+maintainer=${DEB_MAINTAINER:-$(git -c safe.directory="$project" -C "$project" log -1 --format='%an <%ae>')}
 mkdir -p "$destination"
 build=$(mktemp -d "$destination/.build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT

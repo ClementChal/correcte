@@ -84,7 +84,7 @@ try {
     $previousPath = $env:PATH
     try {
         $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
-        $appVersion = & "$scratch/correcte.exe" --version
+        $appVersion = & "$PSScriptRoot/read-app-version.ps1" -Application "$scratch/correcte.exe"
         if ($appVersion -cne "correcte $Version") {
             throw "Application version does not identify $Version."
         }
@@ -113,5 +113,8 @@ try {
     Move-Item -LiteralPath $scratch -Destination $destination
     Write-Host "Bundle: $destination"
 } finally {
-    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+    if (Test-Path -LiteralPath $scratch) {
+        try { Remove-Item -LiteralPath $scratch -Recurse -Force }
+        catch { Write-Warning "Temporary bundle cleanup failed: $($_.Exception.Message)" }
+    }
 }

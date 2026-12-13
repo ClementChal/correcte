@@ -47,3 +47,10 @@ Follow the [qualification checklist](windows/VALIDATION.md) before publishing. I
 6. Exercise GitHub Actions with a PR and a test tag. Confirm failures block the draft, reruns update drafts only, and published assets remain unchanged.
 
 The installer is unsigned and automatic updates are outside this version's scope. No Arch, Wayland or macOS support is declared by this verification.
+
+## CI packaging regressions — 2026-12-13
+
+- The first hosted Debian packaging run failed at the maintainer lookup with Git exit 128 (dubious repository ownership). The packaging script now trusts only its own resolved repository path for that single Git command, without modifying global Git configuration. With global/system config disabled and `GIT_TEST_ASSUME_DIFFERENT_OWNER=1`, the original package command failed with 128; the corrected command generated the Debian package with its version and maintainer intact.
+- Windows staging reported a closed stdout pipe and then an executable still locked during cleanup. App version reads now use an explicitly owned process with redirected stdout/stderr, a bounded wait, and an exit-code check. Both staging and installed-app validation use the same reader. Temporary-bundle cleanup no longer masks the original failure.
+- `packaging/tests/windows-version-smoke.ps1` builds a delayed version fixture, checks successful output, verifies the executable can immediately be renamed, and checks propagation of a failing exit code and stderr. This passed locally under PowerShell on Linux, as did reading the real Linux application version. On Windows the fixture is compiled with the GUI subsystem to exercise the failing CI case. That native check is now part of the Windows CI job and still needs a hosted rerun.
+- Actionlint, PowerShell syntax analysis and whitespace checks passed after these changes. The Node.js deprecation warning in the hosted logs was separate from the two packaging failures.
