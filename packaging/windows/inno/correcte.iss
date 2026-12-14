@@ -32,6 +32,11 @@ Type: files; Name: "{app}\engine-dlls.pending"
 Type: files; Name: "{app}\engine-dlls.pending.tmp"
 
 [Code]
+const
+  Alphanumeric = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  MoveReplaceExisting = $1;
+  MoveWriteThrough = $8;
+
 var
   PreviousEngineDlls: TArrayOfString;
   CleanupFailed: Boolean;
@@ -66,8 +71,6 @@ begin
 end;
 
 function IsDllBasename(const Name: String): Boolean;
-const
-  Alphanumeric = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 var
   I: Integer;
 begin
@@ -118,9 +121,6 @@ begin
 end;
 
 function SavePendingInventory(const Pending, Temporary: String): Boolean;
-const
-  MoveReplaceExisting = $1;
-  MoveWriteThrough = $8;
 var
   Handle: THandle;
   Flushed: Boolean;
