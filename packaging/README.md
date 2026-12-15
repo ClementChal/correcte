@@ -1,6 +1,6 @@
 # Build and qualify Correcte
 
-See the [CI and release guide](../.github/README.md) for workflow triggers, build
+See the [CI and release guide](../.github/CI.md) for workflow triggers, build
 stages, package checks, qualification and downloadable artifacts.
 
 Find Windows instructions in the [Windows build guide](windows/README.md). Run the Debian commands from the Correcte repository root on Debian 13 amd64. Use a disposable Debian VM if you want to keep build dependencies and package installs off your workstation.
