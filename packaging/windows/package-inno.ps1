@@ -18,10 +18,13 @@ if ($manifest.version -isnot [string] -or $manifest.version -cnotmatch '^\d+\.\d
 $required = @(
     'correcte.exe', 'llama-server.exe', 'ggml-cpu-x64.dll', 'README.md', 'engine-dlls.txt',
     'licenses/llama.cpp-LICENSE', 'licenses/llama.cpp-LICENSE-jsonhpp',
-    'licenses/llama.cpp-LICENSE-httplib', 'licenses/Basteleur-LICENSE.txt', 'licenses/Ysabeau-LICENSE.txt'
+    'licenses/llama.cpp-LICENSE-httplib'
 )
 foreach ($file in $required) {
     if (-not $manifest.files.Contains($file)) { throw "Required file missing from manifest: $file." }
+}
+if (-not @($manifest.files.Keys | Where-Object { $_ -cmatch '^licenses/fonts/[\w.-]+-LICENSE\.txt$' }).Count) {
+    throw 'Bundle contains no font licenses.'
 }
 $entries = @(Get-ChildItem -LiteralPath $bundle -Recurse -Force)
 if ($entries.Where({ $_.Attributes -band ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::ReparsePoint) }).Count) {
@@ -32,7 +35,7 @@ $payload = @($entries.Where({ -not $_.PSIsContainer -and $_.FullName -ne $manife
 if ($payload.Count -ne $manifest.files.Count) { throw 'Bundle differs from its manifest.' }
 foreach ($file in $payload) {
     $relative = [IO.Path]::GetRelativePath($bundle, $file.FullName).Replace('\', '/')
-    if ($relative -cnotmatch '^(correcte\.exe|llama-server\.exe|README\.md|engine-dlls\.txt|[A-Za-z0-9][A-Za-z0-9_.-]*\.dll|licenses/[\w.-]+)$' -or
+    if ($relative -cnotmatch '^(correcte\.exe|llama-server\.exe|README\.md|engine-dlls\.txt|[A-Za-z0-9][A-Za-z0-9_.-]*\.dll|licenses/[\w.-]+|licenses/fonts/[\w.-]+-LICENSE\.txt)$' -or
         $manifest.files[$relative] -cnotmatch '^[0-9a-f]{64}$' -or
         (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $manifest.files[$relative]) {
         throw "Unexpected or modified bundle file: $relative."

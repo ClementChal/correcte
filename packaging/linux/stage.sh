@@ -21,8 +21,9 @@ cp -a "$engine_build"/bin/lib*.so* "$engine_dir/"
 install -Dm644 "$engine_source/LICENSE" "$doc_dir/llama.cpp-LICENSE"
 install -Dm644 "$engine_source/licenses/LICENSE-jsonhpp" "$doc_dir/llama.cpp-LICENSE-jsonhpp"
 install -Dm644 "$engine_source/vendor/cpp-httplib/LICENSE" "$doc_dir/llama.cpp-LICENSE-httplib"
-install -Dm644 "$project/ui/assets/Basteleur-LICENSE.txt" "$doc_dir/Basteleur-LICENSE.txt"
-install -Dm644 "$project/ui/assets/Ysabeau-LICENSE.txt" "$doc_dir/Ysabeau-LICENSE.txt"
+for license in "$project"/ui/assets/fonts/*-LICENSE.txt; do
+    install -Dm644 "$license" "$doc_dir/fonts/$(basename "$license")"
+done
 printf '%s\n' "$engine_revision" > "$doc_dir/llama.cpp-revision"
 
 for library in "$engine_dir"/lib*.so*; do

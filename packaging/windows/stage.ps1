@@ -78,7 +78,10 @@ try {
     Copy-Item -LiteralPath "$EngineSource/LICENSE" -Destination "$scratch/licenses/llama.cpp-LICENSE"
     Copy-Item -LiteralPath "$EngineSource/licenses/LICENSE-jsonhpp" -Destination "$scratch/licenses/llama.cpp-LICENSE-jsonhpp"
     Copy-Item -LiteralPath "$EngineSource/vendor/cpp-httplib/LICENSE" -Destination "$scratch/licenses/llama.cpp-LICENSE-httplib"
-    Copy-Item -LiteralPath "$project/ui/assets/Basteleur-LICENSE.txt", "$project/ui/assets/Ysabeau-LICENSE.txt" -Destination "$scratch/licenses"
+    $fontLicenses = @(Get-ChildItem -LiteralPath "$project/ui/assets/fonts" -Filter '*-LICENSE.txt' -File)
+    if (-not $fontLicenses.Count) { throw 'No font licenses found in ui/assets/fonts.' }
+    $null = New-Item -ItemType Directory -Path "$scratch/licenses/fonts"
+    $fontLicenses | Copy-Item -Destination "$scratch/licenses/fonts"
     Copy-Item -LiteralPath "$PSScriptRoot/README.md" -Destination "$scratch/README.md"
 
     $previousPath = $env:PATH
