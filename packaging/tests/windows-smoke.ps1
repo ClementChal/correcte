@@ -45,6 +45,13 @@ function Run-Setup([string]$Name, [bool]$ExpectSuccess) {
     )
     $setup = Start-Process -FilePath $Installer -ArgumentList $arguments -PassThru -Wait
     if (($setup.ExitCode -eq 0) -ne $ExpectSuccess) { throw "$Name failed: exit $($setup.ExitCode)." }
+    if ($shortcutHash) {
+        $actualHotkey = $wscript.CreateShortcut($shortcutPaths[0]).Hotkey
+        if ($actualHotkey -ine $savedHotkey -or
+            (Get-FileHash -LiteralPath $shortcutPaths[0]).Hash -cne $shortcutHash) {
+            throw "$Name changed the Start menu shortcut (expected '$savedHotkey', got '$actualHotkey')."
+        }
+    }
 }
 
 function Assert-Witnesses {
@@ -76,6 +83,13 @@ foreach ($shortcut in $shortcutPaths) {
 $startShortcut = $wscript.CreateShortcut($shortcutPaths[0])
 $startShortcut.Hotkey = 'CTRL+ALT+K'
 $startShortcut.Save()
+$savedHotkey = $wscript.CreateShortcut($shortcutPaths[0]).Hotkey
+# WSH may reorder modifiers when returning the saved key combination.
+if (Compare-Object @('ALT', 'CTRL', 'K') @($savedHotkey.ToUpperInvariant().Split('+') | Sort-Object)) {
+    throw "Shortcut fixture did not save CTRL+ALT+K: '$savedHotkey'."
+}
+$shortcutHash = (Get-FileHash -LiteralPath $shortcutPaths[0]).Hash
+Write-Host "Saved shortcut hotkey: '$savedHotkey'; SHA-256: $shortcutHash"
 $entry = Get-ItemProperty -LiteralPath "$currentUser\$identity"
 if ((Test-Path "$allUsers\$identity") -or $entry.DisplayVersion -cne $manifest.version) {
     throw 'Setup did not register the expected current-user uninstall entry.'
@@ -135,9 +149,6 @@ if ((Test-Path -LiteralPath $oldBackend) -or (Test-Path -LiteralPath $pendingInv
     throw 'Update did not remove the obsolete bundle-owned backend or preserve unrelated files.'
 }
 Assert-InstalledFiles
-if ($wscript.CreateShortcut($shortcutPaths[0]).Hotkey -ine 'CTRL+ALT+K') {
-    throw 'Update reset the Start menu shortcut keyboard binding.'
-}
 Assert-Witnesses
 if ($Model) {
     & "$PSScriptRoot/windows-engine-smoke.ps1" -Engine $engine -Model $Model -IsolateEngine:$IsolateEngine

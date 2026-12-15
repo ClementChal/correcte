@@ -64,6 +64,7 @@ jobs:
           key: cargo-windows2022-x86_64-msvc-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Test and build with x64 MSVC
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           ./packaging/windows/enter-msvc.ps1
           rustup target add x86_64-pc-windows-msvc
           ./packaging/tests/windows-version-smoke.ps1
