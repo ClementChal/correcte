@@ -109,24 +109,6 @@ impl RuntimeSettings {
     }
 }
 
-pub(crate) fn config_path(
-    xdg_config_home: Option<&Path>,
-    home: Option<&Path>,
-) -> io::Result<PathBuf> {
-    let directory = xdg_config_home
-        .filter(|path| path.is_absolute())
-        .map(Path::to_path_buf)
-        .or_else(|| {
-            home.filter(|path| path.is_absolute())
-                .map(|path| path.join(".config"))
-        })
-        .ok_or_else(|| {
-            io::Error::new(ErrorKind::NotFound, "no absolute XDG_CONFIG_HOME or HOME")
-        })?;
-
-    Ok(directory.join("correcte").join("config.toml"))
-}
-
 pub(crate) fn load_or_create(path: &Path) -> io::Result<Config> {
     match fs::read_to_string(path) {
         Ok(text) => return parse_config(&text),

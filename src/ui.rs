@@ -3,20 +3,13 @@ mod editor;
 mod error_messages;
 mod model_setup;
 mod shortcuts;
-mod window;
 
 use std::{
     cell::RefCell,
-    env,
     io::{self, ErrorKind},
-    path::Path,
-    process::Command,
+    path::PathBuf,
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc::Sender,
-    },
+    sync::mpsc::Sender,
     thread,
     time::{Duration, Instant},
 };
@@ -25,13 +18,15 @@ use i_slint_backend_winit::{EventResult, WinitWindowAccessor, winit::event::Wind
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::{
-    activation::ActivationListener,
     config::{Config, Theme},
-    correction::{
-        CorrectionError, CorrectionWorker, EngineTimeouts, WorkerRequest, valid_model_path,
-    },
+    correction::{CorrectionWorker, EngineTimeouts, WorkerRequest, valid_model_path},
     i18n::Localizer,
-    model_download::{default_model_path, downloaded_model_exists},
+    model::{default_model_path, downloaded_model_exists},
+    platform::{
+        activation::ActivationListener,
+        desktop::{self, InitialPlacement, activate_window},
+        shutdown::ShutdownSignal,
+    },
     session::Session,
 };
 
@@ -43,10 +38,14 @@ use self::{
     },
     model_setup::ModelSetup,
     shortcuts::ShortcutBindings,
-    window::{InitialPlacement, activate_window},
 };
 
 slint::include_modules!();
+
+pub(crate) struct RuntimePaths {
+    pub(crate) model_directory: io::Result<PathBuf>,
+    pub(crate) engine_program: io::Result<PathBuf>,
+}
 
 enum Runtime {
     Unavailable,
@@ -58,13 +57,13 @@ pub(crate) fn run(
     activation_listener: ActivationListener,
     started_at: Instant,
     config: io::Result<Config>,
+    paths: RuntimePaths,
     engine_timeouts: EngineTimeouts,
     localizer: Localizer,
     prompt: &'static str,
 ) -> Result<(), slint::PlatformError> {
     let initial_placement = InitialPlacement::capture();
-    let terminating = Arc::new(AtomicBool::new(false));
-    signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&terminating))
+    let terminating = ShutdownSignal::install()
         .map_err(|error| localizer.with_arg("shutdown-setup-failed", "detail", error))?;
     let editor = Editor::new()?;
     let localizer = Rc::new(localizer);
@@ -103,7 +102,7 @@ pub(crate) fn run(
     );
     editor::set_window_labels(&editor, &localizer, shortcuts);
 
-    let startup = start_runtime(config, &editor, engine_timeouts, prompt, &localizer);
+    let startup = start_runtime(config, paths, &editor, engine_timeouts, prompt, &localizer);
     let open_error = startup.as_ref().err().cloned();
     let preload = match &startup {
         Ok(Runtime::Ready(worker)) => {
@@ -140,7 +139,7 @@ pub(crate) fn run(
     let editor_ref = editor.as_weak();
     let timer_runtime = Rc::clone(&runtime);
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
-        if terminating.load(Ordering::Relaxed) {
+        if terminating.is_requested() {
             let _ = slint::quit_event_loop();
             return;
         }
@@ -188,54 +187,47 @@ pub(crate) fn run(
 
 fn start_runtime(
     config: Result<Config, String>,
+    paths: RuntimePaths,
     editor: &Editor,
     timeouts: EngineTimeouts,
     prompt: &'static str,
     localizer: &Localizer,
 ) -> Result<Runtime, String> {
-    let path = if let Some(path) = config?.model_path {
+    let config = config?;
+    let engine_program = paths
+        .engine_program
+        .map_err(|error| error_messages::worker_start_error(&error, localizer))?;
+    let path = if let Some(path) = config.model_path {
         if !valid_model_path(&path) {
-            return Err(error_messages::correction_error(
-                &CorrectionError::InvalidModelPath,
-                localizer,
-            ));
+            return Err(localizer.text("correction-invalid-model-path"));
         }
         path
     } else {
-        let data_home = env::var_os("XDG_DATA_HOME");
-        let home = env::var_os("HOME");
-        let path = default_model_path(
-            data_home.as_deref().map(Path::new),
-            home.as_deref().map(Path::new),
-        )
-        .ok_or_else(|| localizer.text("model-directory-missing"))?;
+        let directory = paths
+            .model_directory
+            .map_err(|_| localizer.text("model-directory-missing"))?;
+        let path = default_model_path(&directory);
         if !downloaded_model_exists(&path) {
-            return Ok(Runtime::Setup(ModelSetup::new(editor, path, localizer)));
+            return Ok(Runtime::Setup(ModelSetup::new(
+                editor,
+                path,
+                engine_program,
+                localizer,
+            )));
         }
         path
     };
-    CorrectionWorker::start(path, timeouts, prompt)
+    CorrectionWorker::start(path, engine_program, timeouts, prompt)
         .map(Runtime::Ready)
         .map_err(|error| error_messages::worker_start_error(&error, localizer))
 }
 
 fn load_desktop_animation_preference(editor: &Editor) {
-    let gnome = env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
-        desktop
-            .split(':')
-            .any(|name| name.eq_ignore_ascii_case("GNOME"))
-    });
-    if !gnome {
-        return;
-    }
     let editor = editor.as_weak();
     if let Err(error) = thread::Builder::new()
         .name("animation-preference".into())
         .spawn(move || {
-            let enabled = Command::new("gsettings")
-                .args(["get", "org.gnome.desktop.interface", "enable-animations"])
-                .output()
-                .is_ok_and(|output| output.status.success() && output.stdout == b"true\n");
+            let enabled = desktop::animations_enabled();
             let _ = editor.upgrade_in_event_loop(move |editor| {
                 editor.set_animations_enabled(enabled);
             });

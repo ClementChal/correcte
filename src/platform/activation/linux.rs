@@ -66,5 +66,5 @@ impl ActivationListener {
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/activation.rs"]
+#[path = "../../../tests/unit/platform/activation_linux.rs"]
 mod tests;

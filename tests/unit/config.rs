@@ -1,4 +1,4 @@
-use super::{Config, RuntimeSettings, config_path, load_or_create};
+use super::{Config, RuntimeSettings, load_or_create};
 use std::{fs, io::ErrorKind, path::Path, time::Duration};
 
 #[test]
@@ -73,36 +73,9 @@ fn reads_language_alongside_existing_preferences() {
 }
 
 #[test]
-fn uses_absolute_xdg_config_home() {
-    let path = config_path(Some(Path::new("/custom/config")), None)
-        .expect("an absolute XDG path is sufficient");
-
-    assert_eq!(path, Path::new("/custom/config/correcte/config.toml"));
-}
-
-#[test]
-fn falls_back_to_home_for_missing_empty_or_relative_xdg_config_home() {
-    let home = Path::new("/home/test");
-    for xdg in [None, Some(Path::new("")), Some(Path::new("relative"))] {
-        let path = config_path(xdg, Some(home)).expect("HOME is available");
-        assert_eq!(path, home.join(".config/correcte/config.toml"));
-    }
-}
-
-#[test]
-fn reports_missing_config_directory() {
-    assert_eq!(
-        config_path(None, None)
-            .expect_err("no config directory")
-            .kind(),
-        ErrorKind::NotFound
-    );
-}
-
-#[test]
 fn creates_default_config_when_missing() {
     let temp = tempfile::tempdir().expect("temporary directory");
-    let path = config_path(Some(temp.path()), None).expect("config path");
+    let path = temp.path().join("correcte/config.toml");
 
     let config = load_or_create(&path).expect("default config is created");
     let saved = fs::read_to_string(path).expect("default config is saved");

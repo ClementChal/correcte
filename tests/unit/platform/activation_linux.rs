@@ -1,6 +1,9 @@
 use super::{ActivationListener, listen_or_activate_at};
+use std::io::ErrorKind;
 use std::os::linux::net::SocketAddrExt;
-use std::os::unix::net::SocketAddr;
+use std::os::unix::net::{SocketAddr, UnixListener};
+use std::thread;
+use std::time::{Duration, Instant};
 
 #[test]
 fn repeated_launches_activate_the_same_listener() {
@@ -16,5 +19,15 @@ fn repeated_launches_activate_the_same_listener() {
     assert!(!listener.activation_pending().unwrap());
 
     drop(listener);
-    assert!(listen_or_activate_at(&address, uid).unwrap().is_some());
+    // Other tests can fork and retain the listener until exec closes it.
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match UnixListener::bind_addr(&address) {
+            Ok(_) => break,
+            Err(error) if error.kind() == ErrorKind::AddrInUse && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("could not reclaim the abstract activation address: {error}"),
+        }
+    }
 }

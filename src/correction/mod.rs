@@ -1,11 +1,15 @@
+mod error;
 mod llama_server;
+mod protocol;
+mod transport;
 mod worker;
 
 use std::time::Duration;
 
 use crate::i18n::Language;
 
-pub(crate) use llama_server::{CorrectionError, valid_model_path};
+pub(crate) use error::{CorrectionError, CorrectionErrorCategory};
+pub(crate) use llama_server::valid_model_path;
 pub(crate) use worker::{CorrectionWorker, PreparationError, PreparationReply, WorkerRequest};
 
 #[derive(Clone, Copy)]

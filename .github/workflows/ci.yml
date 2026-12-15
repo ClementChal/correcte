@@ -1,0 +1,80 @@
+name: CI
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debian:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 30
+    steps:
+      - name: Install Debian build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config libfontconfig-dev ca-certificates curl git
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+          key: cargo-debian13-x86_64-gnu-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: |
+          cargo fmt --all -- --check
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo build --locked --release
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+          key: cargo-windows2022-x86_64-msvc-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Test and build with x64 MSVC
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./packaging/windows/enter-msvc.ps1
+          rustup target add x86_64-pc-windows-msvc
+          ./packaging/tests/windows-version-smoke.ps1
+          ./packaging/tests/inno-compiler-smoke.ps1
+          cargo fmt --all -- --check
+          cargo test --locked --target x86_64-pc-windows-msvc
+          cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+
+  packages:
+    if: github.event_name == 'pull_request' && inputs.source_sha == ''
+    needs: [debian, windows]
+    uses: ./.github/workflows/packages.yml

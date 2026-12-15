@@ -1,10 +1,13 @@
-# Build and test Correcte on Debian
+# Build and qualify Correcte
 
-Run these commands from the Correcte repository root on Debian 13 amd64. Use a disposable Debian VM if you want to keep build dependencies and package installs off your workstation.
+See the [CI and release guide](../.github/README.md) for workflow triggers, build
+stages, package checks, qualification and downloadable artifacts.
+
+Find Windows instructions in the [Windows build guide](windows/README.md). Run the Debian commands from the Correcte repository root on Debian 13 amd64. Use a disposable Debian VM if you want to keep build dependencies and package installs off your workstation.
 
 ## Build the Debian package
 
-Install a Rust toolchain that can build the project, then install the native build and packaging tools:
+Install Rustup for the compiler pinned in the root toolchain file, then install the native build and packaging tools.
 
 ```sh
 sudo apt update
@@ -16,11 +19,19 @@ Clone llama.cpp once and check out the engine revision used by Correcte. If you 
 
 ```sh
 git clone https://github.com/ggml-org/llama.cpp.git ../llama.cpp
-git -C ../llama.cpp checkout --detach e5cd6e34ba1070a3e39c49d2388d7f188ef4fe35
+git -C ../llama.cpp checkout --detach "$(cat packaging/engine-revision.txt)"
 CMAKE_BUILD_PARALLEL_LEVEL=4 ./packaging/build-deb.sh ../llama.cpp
 ```
 
-[The build script](build-deb.sh) compiles the CPU engine with CMake and the Correcte release binary with Cargo. It bundles the engine and its shared libraries under `/usr/lib/correcte/`, installs the app under `/usr/bin/`, and calculates the Debian library dependencies. The archive is written to `target/debian/`. Its version comes from `Cargo.toml` with Debian revision `-1`.
+The wrapper runs the same three steps as CI.
+
+```sh
+packaging/linux/build.sh ../llama.cpp
+packaging/linux/stage.sh ../llama.cpp
+packaging/linux/debian/package.sh target/dist/linux-x86_64/stage target/debian
+```
+
+Staging puts the engine and its shared libraries under `/usr/lib/correcte/` and the app under `/usr/bin/`. The Debian packager copies this tree, calculates the library dependencies and adds Debian metadata. It writes the archive under `target/debian/`. The archive version uses the Cargo version and Debian revision `-1`.
 
 ```sh
 package=target/debian/correcte_0.1.0-1_amd64.deb
@@ -38,58 +49,11 @@ The GGUF is downloaded and verified on first launch or read from the explicit `m
 
 ### Installed package smoke tests
 
-Use a Debian 13 amd64 container with Docker. The test image installs the generated `.deb` and the tools needed by the two smoke tests. Set `model` to the absolute path of an existing Qwen 2.5 3B Instruct Q4_K_M GGUF that the test user can read. The tests mount that file read-only and use disposable containers with networking disabled. Adjust the archive name if the package version changes.
+Run the smoke script with Docker and Python 3 on Linux. It installs the generated archive in a disposable Debian 13 amd64 image. With the optional GGUF argument, the script verifies the file against the pinned model and tests the installed engine over its Unix socket. It also launches Correcte in Xvfb, corrects the clipboard fixture and verifies engine cleanup. The containers run without network access after the image build.
 
 ```sh
-model=/absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf
-context=$(mktemp -d)
-cp target/debian/correcte_0.1.0-1_amd64.deb "$context/correcte.deb"
-
-docker build -t correcte-smoke -f - "$context" <<'DOCKERFILE'
-FROM debian:13-slim
-COPY correcte.deb /tmp/correcte.deb
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    /tmp/correcte.deb xvfb xauth openbox x11-utils xdotool xclip procps \
-    iproute2 fonts-dejavu-core \
-    && useradd --create-home tester \
-    && rm -rf /var/lib/apt/lists/* /tmp/correcte.deb
-USER tester
-DOCKERFILE
-rm -rf -- "$context"
-```
-
-Run the [app smoke test](tests/container-smoke.sh). It opens the English interface under Xvfb, corrects `She have a dog.` to `She has a dog.`, and checks that Correcte uses the packaged engine and stops it on close.
-
-```sh
-docker run --rm --init --network none \
-  --mount "type=bind,source=$model,target=/test-model.gguf,readonly" \
-  --mount "type=bind,source=$PWD/packaging/tests,target=/tests,readonly" \
-  correcte-smoke xvfb-run -a /tests/container-smoke.sh
-```
-
-Run the [engine smoke test](tests/engine-smoke.sh) to send the same correction directly to the packaged engine over its Unix socket. Generate the request from the repository root with Python 3.
-
-```sh
-mkdir -p target
-python3 - <<'PY' > target/request.json
-import json
-from pathlib import Path
-
-print(json.dumps({
-    "messages": [
-        {"role": "system", "content": Path("src/correction/prompts/strict.en.md").read_text(encoding="utf-8")},
-        {"role": "user", "content": "She have a dog."},
-    ],
-    "stream": False,
-    "temperature": 0,
-}))
-PY
-
-docker run --rm --network none \
-  --mount "type=bind,source=$model,target=/test-model.gguf,readonly" \
-  --mount "type=bind,source=$PWD/packaging/tests,target=/tests,readonly" \
-  --mount "type=bind,source=$PWD/target/request.json,target=/request.json,readonly" \
-  correcte-smoke /tests/engine-smoke.sh
+packaging/tests/debian-smoke.sh target/debian/correcte_0.1.0-1_amd64.deb \
+  /absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf
 ```
 
 ## Check the desktop workflow in a VM
@@ -103,3 +67,13 @@ Use a Debian 13 amd64 VM with GNOME on X11. Copy in the `.deb` and install it wi
 5. For a release startup check, measure 50 launches with Correcte stopped between runs and system caches in normal use. Time from the GNOME shortcut to the active editor showing the clipboard text. Confirm each run with a keystroke without clicking. Count failures after measured runs when ranking results and check that the 48th result is at most 300 ms.
 
 When finished, shut down the VM and discard its test profile and disk or snapshot. This also removes the model downloaded for that test.
+
+
+## Build packages on GitHub Actions
+
+1. Push a branch from Linux and open a PR. In the **CI** run, inspect both native jobs and the Windows package job. The success artifacts include **windows-bundle**, **windows-installer** and **release-files**. The PR runs smoke tests without downloading the model.
+2. Run **Packages → Run workflow** on the branch with qualification enabled to download the pinned model and run offline inference on both operating systems. Download the packages and reports from the completed run. GitHub requires sign-in and repository read access for workflow artifact downloads. Dispatching a workflow requires repository write access and a workflow present on the default branch.
+3. After merge and version bump, create an annotated tag on the tested main commit matching the Cargo version, for example `git tag -a v0.1.0 -m 'Correcte 0.1.0'`. Push it with `git push origin v0.1.0`. Use tag protection rules to restrict who can create or change release tags. To repeat an existing tag build, dispatch **Draft release** from main with that tag.
+4. The tag workflow verifies the exact source SHA, runs both native checks, qualifies both packages and creates or updates a release draft. The draft includes **SHA256SUMS** and **build-info.txt**. Check the SHA-256 files and run the [manual desktop validation](windows/VALIDATION.md) before publishing from GitHub Releases. Release editors can access the draft while it is private.
+
+The first package releases are unsigned. The Windows installer does not update the app automatically.
