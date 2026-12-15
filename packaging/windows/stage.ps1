@@ -47,6 +47,11 @@ try {
         throw 'Missing generic or optimized ggml CPU backends.'
     }
     $backends | Copy-Item -Destination $scratch
+    if (-not $env:VCToolsRedistDir) { throw 'MSVC redistributable directory is unavailable. Enter the x64 Developer PowerShell first.' }
+    $runtimeDirectory = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC143.CRT'
+    if (-not (Test-Path -LiteralPath $runtimeDirectory -PathType Container)) {
+        throw "MSVC x64 redistributables not found: $runtimeDirectory."
+    }
     $pending = [System.Collections.Generic.Queue[System.IO.FileInfo]]::new()
     Get-ChildItem -LiteralPath $scratch -File | ForEach-Object { $pending.Enqueue($_) }
     while ($pending.Count -gt 0) {
@@ -57,10 +62,17 @@ try {
         }
         $imports | Where-Object { $_ -match '^\s+[\w.\-]+\.dll\s*$' } | ForEach-Object {
             $dll = $_.Trim()
-            if ($dll -match '^(msvcp\d|vcruntime\d|concrt\d|vcomp\d|ucrtbase\.)') {
-                throw "$($binary.Name) needs $dll. Rebuild with the static runtime."
-            }
-            if (Test-Path -LiteralPath "$EngineDirectory/$dll" -PathType Leaf) {
+            if ($dll -match '^(msvcp\d|vcruntime\d|concrt\d|vcomp\d)') {
+                # Never satisfy VC runtime imports using the build host's System32.
+                $runtime = Join-Path $runtimeDirectory $dll
+                if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
+                    throw "$($binary.Name) imports a runtime absent from the MSVC redistributables: $dll."
+                }
+                if (-not (Test-Path -LiteralPath "$scratch/$dll")) {
+                    Copy-Item -LiteralPath $runtime -Destination $scratch
+                    $pending.Enqueue((Get-Item -LiteralPath "$scratch/$dll"))
+                }
+            } elseif (Test-Path -LiteralPath "$EngineDirectory/$dll" -PathType Leaf) {
                 if (-not (Test-Path -LiteralPath "$scratch/$dll")) {
                     Copy-Item -LiteralPath "$EngineDirectory/$dll" -Destination $scratch
                     $pending.Enqueue((Get-Item -LiteralPath "$scratch/$dll"))

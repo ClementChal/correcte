@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Engine,
     [Parameter(Mandatory)][string]$Model,
+    [string]$ReportDirectory,
     [switch]$IsolateEngine
 )
 
@@ -77,6 +78,11 @@ try {
         $loadedBackends.Where({ $_.FileName -ine (Join-Path (Split-Path -Parent $Engine) $_.ModuleName) }).Count) {
         throw 'Engine did not load a CPU backend from its installed directory.'
     }
+    $loadedRuntimes = @($process.Modules | Where-Object ModuleName -Match '^(msvcp\d|vcruntime\d|concrt\d|vcomp\d)')
+    if (-not $loadedRuntimes.Count -or
+        $loadedRuntimes.Where({ $_.FileName -ine (Join-Path (Split-Path -Parent $Engine) $_.ModuleName) }).Count) {
+        throw 'Engine must load its VC runtime DLLs from the installed bundle.'
+    }
     $prompt = Get-Content -Raw "$PSScriptRoot/../../src/correction/prompts/strict.en.md"
     $body = @{
         messages = @(@{ role = 'system'; content = $prompt }, @{ role = 'user'; content = 'She have a dog.' })
@@ -93,6 +99,14 @@ try {
     Write-Host 'Offline engine authenticated and corrected the fixture with Unicode model and key paths.'
 } catch {
     Get-Content "$work/stderr.log" -Tail 30 -ErrorAction SilentlyContinue
+    if ($ReportDirectory) {
+        $null = New-Item -ItemType Directory -Force -Path $ReportDirectory
+        foreach ($name in 'stdout', 'stderr') {
+            if (Test-Path -LiteralPath "$work/$name.log") {
+                Copy-Item -LiteralPath "$work/$name.log" -Destination "$ReportDirectory/engine-$name.log"
+            }
+        }
+    }
     throw
 } finally {
     $client.Dispose()
