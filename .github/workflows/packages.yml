@@ -139,6 +139,10 @@ jobs:
           $version = ((cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -EQ 'correcte').version
           $revision = (Get-Content -Raw packaging/engine-revision.txt).Trim()
           ./packaging/windows/stage.ps1 -Application target/x86_64-pc-windows-msvc/release/correcte.exe -EngineDirectory target/dist/windows-x86_64/llama-cpu/bin -EngineSource target/llama.cpp -Version $version -EngineRevision $revision
+      - name: Verify CRT streams across engine DLLs
+        run: |
+          ./packaging/windows/enter-msvc.ps1
+          ./packaging/tests/windows-crt-smoke.ps1 -BundleDirectory target/dist/windows-x86_64/bundle
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-bundle

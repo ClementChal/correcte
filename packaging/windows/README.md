@@ -14,7 +14,7 @@ Close Correcte before running a newer Setup. A running copy of Correcte or its e
 
 ## Build on Windows
 
-Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, Git, Rustup, PowerShell 7.4 or newer, CMake and Ninja. Use an x64 Developer PowerShell from the repository root. The root toolchain file pins the Rust compiler. The Windows build clears the previous CMake output and uses static MSVC runtimes with baseline x64 and CPU-specific backend DLLs. Staging checks the engine's embedded UTF-8 manifest for model and key paths.
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, Git, Rustup, PowerShell 7.4 or newer, CMake and Ninja. Use an x64 Developer PowerShell from the repository root. The root toolchain file pins the Rust compiler. The Windows build clears the previous CMake output and builds baseline x64 and CPU-specific backend DLLs. The Rust executable uses a static runtime; the engine DLLs share the dynamic MSVC runtime because they exchange CRT file streams. Staging recursively collects the required x64 runtime DLLs from Visual Studio's `VCToolsRedistDir`, includes them in the bundle inventory and checks the engine's UTF-8 manifest. No separately installed VC redistributable is required. App-local runtime updates require rebuilding and redistributing Correcte.
 
 ```powershell
 ./packaging/windows/enter-msvc.ps1

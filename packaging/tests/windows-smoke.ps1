@@ -151,7 +151,7 @@ if ((Test-Path -LiteralPath $oldBackend) -or (Test-Path -LiteralPath $pendingInv
 Assert-InstalledFiles
 Assert-Witnesses
 if ($Model) {
-    & "$PSScriptRoot/windows-engine-smoke.ps1" -Engine $engine -Model $Model -IsolateEngine:$IsolateEngine
+    & "$PSScriptRoot/windows-engine-smoke.ps1" -Engine $engine -Model $Model -ReportDirectory $reports -IsolateEngine:$IsolateEngine
 }
 Set-Content -LiteralPath $pendingInventory -Value 'ggml-cpu-x64.dll' -Encoding ascii
 Set-Content -LiteralPath $pendingTemporary -Value 'ggml-cpu-x64.dll' -Encoding ascii
