@@ -20,6 +20,12 @@ version correspond à `Cargo.toml` et dont le commit appartient à l’historiqu
 
 ## 1. Contrôler le code
 
+Le job `workflow-checks` valide les scripts de release depuis le commit du
+workflow (`github.workflow_sha`). Les jobs applicatifs utilisent séparément
+`source_sha`, lorsqu’il est fourni, pour tester le code exact de la release.
+Cette séparation permet de relancer un ancien tag avec un workflow corrigé,
+même si le tag ne contient pas les nouveaux tests de ce workflow.
+
 Les jobs `debian` et `windows` de `ci.yml` tournent en parallèle :
 
 - **Préparation** : récupération du code, installation des outils et restauration
@@ -35,7 +41,7 @@ supplémentaires vérifient la lecture de version d’un exécutable graphique e
 sélection du compilateur Inno Setup. Les erreurs des commandes natives arrêtent
 l’étape PowerShell.
 
-Sur une PR, les deux jobs doivent réussir avant le lancement de Packages.
+Sur une PR, `workflow-checks`, `debian` et `windows` doivent réussir avant le lancement de Packages.
 
 ## 2. Construire et préparer les fichiers
 
