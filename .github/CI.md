@@ -20,11 +20,48 @@ version correspond à `Cargo.toml` et dont le commit appartient à l’historiqu
 
 ## 1. Contrôler le code
 
+### Vérifications rapides en local
+
+Depuis la racine du dépôt, avant de pousser une modification de CI :
+
+```bash
+bash packaging/tests/ci-preflight.sh v0.1.2
+```
+
+Le précontrôle nécessite Bash, Git, jq et Python 3.11 ou plus récent. Si Actionlint
+est dans le `PATH`, il vérifie aussi la syntaxe des workflows ; sinon un message
+indique explicitement que cette validation n’a pas été exécutée. Pour choisir son
+exécutable :
+
+```bash
+ACTIONLINT=/chemin/vers/actionlint bash packaging/tests/ci-preflight.sh v0.1.2
+```
+
+Le tag doit exister localement. Un autre commit peut être fourni, ou `HEAD` est
+utilisé par défaut. Le contrôle travaille sur une archive Git propre de ce commit,
+sans modifier les fichiers locaux. Il vérifie les scripts directement référencés
+par les workflows applicatifs, les versions Cargo, la syntaxe des scripts shell,
+et le bloc complet de création du brouillon avec des paquets et réponses API
+simulés. Les cas couvrent notamment les empreintes invalides, le tag déplacé,
+la pagination, les erreurs API et le refus de modifier une release publiée.
+
+Ces contrôles ne compilent pas Correcte, ne téléchargent pas le modèle et
+n’effectuent aucune écriture GitHub. Ils ne remplacent pas la compilation et les
+tests natifs, ni une validation des permissions et de la visibilité des vrais
+brouillons avec le token GitHub. La vérification des chemins porte sur les entrées
+directes des jobs actuels ; elle ne constitue pas un interpréteur complet de tous
+les scripts et expressions GitHub Actions.
+
+### Contrôles sur GitHub
+
 Le job `workflow-checks` valide les scripts de release depuis le commit du
 workflow (`github.workflow_sha`). Les jobs applicatifs utilisent séparément
 `source_sha`, lorsqu’il est fourni, pour tester le code exact de la release.
 Cette séparation permet de relancer un ancien tag avec un workflow corrigé,
 même si le tag ne contient pas les nouveaux tests de ce workflow.
+Le précontrôle s’exécute avant les compilations : les jobs `debian` et `windows`
+attendent sa réussite. Un défaut de ce contrôle ne consomme donc pas un build
+natif complet avant d’être signalé.
 
 Les jobs `debian` et `windows` de `ci.yml` tournent en parallèle :
 
