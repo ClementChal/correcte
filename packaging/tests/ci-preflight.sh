@@ -8,35 +8,16 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 git archive "$source_sha" | tar -x -C "$work"
 
-# These workflow checks belong to the workflow revision, not the tagged app revision.
-workflow_job=$(awk '/^  workflow-checks:/ { active=1; next } active && /^  [a-z]/ { exit } active { print }' .github/workflows/ci.yml)
-if ! grep -Fq 'ref: ${{ github.workflow_sha }}' <<< "$workflow_job"; then
-    printf 'workflow-checks must check out github.workflow_sha, independently of source_sha.\n' >&2
-    exit 1
+# Actionlint validates workflow structure; behavioral tests call scripts directly.
+for tool in git jq python3 dpkg-deb sha256sum; do
+    command -v "$tool" >/dev/null || { echo "Missing required tool: $tool" >&2; exit 1; }
+done
+lint=${ACTIONLINT:-actionlint}
+command -v "$lint" >/dev/null || { echo "Actionlint is required; set ACTIONLINT or add it to PATH." >&2; exit 1; }
+"$lint" .github/workflows/*.yml
+if [[ "$source_ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    bash packaging/release/verify-tag.sh "$source_ref" "$project"
 fi
-if [[ -n ${ACTIONLINT:-} ]]; then
-    "$ACTIONLINT" .github/workflows/*.yml
-elif command -v actionlint >/dev/null; then
-    actionlint .github/workflows/*.yml
-else
-    printf 'Actionlint unavailable: YAML validation not run. Set ACTIONLINT or install it in PATH.\n'
-fi
-
-# Check the actual entry-point scripts referenced by the app jobs against the older source tree.
-{
-    awk '
-        /^  [a-z][a-z-]*:/ { job=$1 }
-        job == "debian:" || job == "windows:" { print }
-    ' .github/workflows/ci.yml
-    cat .github/workflows/packages.yml
-} | grep -oE 'packaging/[[:alnum:]_./-]+\.(sh|ps1)' | sort -u > "$work/entrypoints"
-while IFS= read -r script; do
-    if [[ ! -f "$work/$script" ]]; then
-        printf 'Workflow references %s, absent from source commit %s\n' "$script" "$source_sha" >&2
-        exit 1
-    fi
-done < "$work/entrypoints"
-printf 'Source entry points verified at %s\n' "$source_sha"
 
 python3 - "$work" "$source_ref" <<'PY'
 import pathlib
@@ -58,5 +39,6 @@ print(f"Cargo versions consistent: {package['version']}")
 PY
 
 find packaging -name '*.sh' -print0 | while IFS= read -r -d '' script; do bash -n "$script"; done
+bash packaging/tests/release-scripts-smoke.sh
 bash packaging/tests/release-draft-smoke.sh
 printf 'CI preflight passed. No application built and no GitHub write performed.\n'

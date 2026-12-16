@@ -1,19 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 project=$(cd "$(dirname "$0")/../.." && pwd -P)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/Correcte release test.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-# Exercise the actual workflow block with a controlled GitHub API, without publishing.
-awk '
-    /name: Verify packages and update the draft/ { step = 1 }
-    step && /^        run: \|/ { capture = 1; next }
-    capture && NF && $0 !~ /^          / { exit }
-    capture { sub(/^          /, ""); print }
-' "$project/.github/workflows/release.yml" > "$work/run.sh"
-test -s "$work/run.sh"
-export TAG=v0.1.2 VERSION=0.1.2 TESTED_SHA=fixture GH_REPO=fixture/repository
+# Exercise the production script with a controlled GitHub API, without publishing.
+export TAG=v0.1.2 VERSION=0.1.2 TESTED_SHA=1111111111111111111111111111111111111111 GH_REPO=fixture/repository GH_TOKEN=fixture-token
 export setup=Correcte-Setup-0.1.2-x86_64.exe deb=correcte_0.1.2-1_amd64.deb
 export DRAFT_TEST_WORK="$work"
+mkdir -p "$work/debian/DEBIAN"
+printf 'Package: correcte\nVersion: 0.1.2-1\nArchitecture: amd64\nMaintainer: Fixture <fixture@example.invalid>\nDescription: Release test fixture\n' > "$work/debian/DEBIAN/control"
+dpkg-deb --root-owner-group --build "$work/debian" "$work/fixture.deb" >/dev/null
 function release_json() {
     jq -nc --arg tag "$1" --argjson draft "$2" '{id:42, tag_name:$tag, draft:$draft}'
 }
@@ -57,17 +53,19 @@ for scenario in fresh existing lightweight paginated published ambiguous wrong-t
     export DRAFT_TEST_CASE="$scenario"
     : > "$work/calls"
     printf 'installer fixture\n' > "$work/$setup"
-    printf 'debian fixture\n' > "$work/$deb"
-    printf 'version=%s\ncommit=%s\nqualified=true\n' "$VERSION" "$TESTED_SHA" > "$work/build-info.txt"
-    (cd "$work" && sha256sum -- "$deb" "$setup" > SHA256SUMS)
+    cp "$work/fixture.deb" "$work/$deb"
+    # Keep fixtures outside the package directory consumed by production scripts.
+    mkdir -p "$work/packages"
+    mv "$work/$deb" "$work/$setup" "$work/packages/"
+    bash "$project/packaging/release/record-packages.sh" "$work/packages" "$TESTED_SHA" 2222222222222222222222222222222222222222 true
     case "$scenario" in
-        corrupt) printf 'changed' >> "$work/$setup" ;;
-        unqualified) sed -i 's/qualified=true/qualified=false/' "$work/build-info.txt" ;;
-        wrong-version) sed -i 's/version=0.1.2/version=0.1.0/' "$work/build-info.txt" ;;
-        wrong-commit) sed -i 's/commit=fixture/commit=different/' "$work/build-info.txt" ;;
-        missing-file) rm "$work/$deb" ;;
+        corrupt) printf 'changed' >> "$work/packages/$setup" ;;
+        unqualified) sed -i 's/qualified=true/qualified=false/' "$work/packages/build-info.txt" ;;
+        wrong-version) sed -i 's/version=0.1.2/version=0.1.0/' "$work/packages/build-info.txt" ;;
+        wrong-commit) sed -i "s/commit=$TESTED_SHA/commit=different/" "$work/packages/build-info.txt" ;;
+        missing-file) rm "$work/packages/$deb" ;;
     esac
-    if (cd "$work" && bash -e -o pipefail run.sh) > "$work/output" 2>&1; then
+    if bash "$project/packaging/release/prepare-draft.sh" "$work/packages" "$TAG" "$VERSION" "$TESTED_SHA" > "$work/output" 2>&1; then
         [[ $scenario == fresh || $scenario == existing || $scenario == lightweight || $scenario == paginated ]]
         test "$(grep -c '^release upload ' "$work/calls")" = 4
         test "$(grep -c '^api --paginate ' "$work/calls")" = 1

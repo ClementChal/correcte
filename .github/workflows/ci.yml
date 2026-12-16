@@ -27,9 +27,17 @@ jobs:
           ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Install pinned workflow linter
+        env:
+          ARCHIVE_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+        run: |
+          curl --fail --location --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz --output "$RUNNER_TEMP/actionlint.tar.gz"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
       - name: Check workflow and source compatibility before builds
         env:
           SOURCE_REF: ${{ inputs.source_sha || github.sha }}
+          ACTIONLINT: ${{ runner.temp }}/actionlint
         run: bash packaging/tests/ci-preflight.sh "$SOURCE_REF"
 
   debian:

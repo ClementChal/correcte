@@ -207,7 +207,8 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -221,17 +222,11 @@ jobs:
         shell: bash
         env:
           QUALIFY: ${{ inputs.qualify }}
+          SOURCE_REF: ${{ inputs.source_sha || github.sha }}
         run: |
-          archive=(dist/*.deb)
-          installer=(dist/*.exe)
-          [[ ${#archive[@]} == 1 && ${#installer[@]} == 1 ]]
-          version=$(dpkg-deb --field "${archive[0]}" Version)
-          version=${version%-1}
-          [[ ${archive[0]} == "dist/correcte_${version}-1_amd64.deb" ]]
-          [[ ${installer[0]} == "dist/Correcte-Setup-${version}-x86_64.exe" ]]
-          printf 'version=%s\ncommit=%s\nengine_revision=%s\nqualified=%s\n' "$version" "$(git rev-parse HEAD)" "$(cat packaging/engine-revision.txt)" "$QUALIFY" > dist/build-info.txt
-          cd dist
-          sha256sum -- *.deb *.exe > SHA256SUMS
+          source_sha=$(git rev-parse --verify "$SOURCE_REF^{commit}")
+          revision=$(git show "$source_sha:packaging/engine-revision.txt")
+          bash packaging/release/record-packages.sh dist "$source_sha" "$revision" "$QUALIFY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-files

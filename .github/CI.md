@@ -28,10 +28,10 @@ Depuis la racine du dépôt, avant de pousser une modification de CI :
 bash packaging/tests/ci-preflight.sh v0.1.2
 ```
 
-Le précontrôle nécessite Bash, Git, jq et Python 3.11 ou plus récent. Si Actionlint
-est dans le `PATH`, il vérifie aussi la syntaxe des workflows ; sinon un message
-indique explicitement que cette validation n’a pas été exécutée. Pour choisir son
-exécutable :
+Le précontrôle nécessite Bash, Git, jq, Python 3.11 ou plus récent, `dpkg-deb`,
+`sha256sum` et Actionlint. Un outil requis absent provoque un échec explicite.
+Sur GitHub, le job installe Actionlint 1.7.7 et vérifie l’empreinte de son archive.
+En local, placer Actionlint dans le `PATH`, ou choisir son exécutable :
 
 ```bash
 ACTIONLINT=/chemin/vers/actionlint bash packaging/tests/ci-preflight.sh v0.1.2
@@ -39,18 +39,18 @@ ACTIONLINT=/chemin/vers/actionlint bash packaging/tests/ci-preflight.sh v0.1.2
 
 Le tag doit exister localement. Un autre commit peut être fourni, ou `HEAD` est
 utilisé par défaut. Le contrôle travaille sur une archive Git propre de ce commit,
-sans modifier les fichiers locaux. Il vérifie les scripts directement référencés
-par les workflows applicatifs, les versions Cargo, la syntaxe des scripts shell,
-et le bloc complet de création du brouillon avec des paquets et réponses API
-simulés. Les cas couvrent notamment les empreintes invalides, le tag déplacé,
-la pagination, les erreurs API et le refus de modifier une release publiée.
+sans modifier les fichiers locaux. Il vérifie les versions Cargo, le tag fourni,
+la syntaxe des scripts shell et les workflows avec Actionlint. Les tests appellent
+directement les scripts de release : dépôts Git et paquets Debian réels dans des
+dossiers temporaires, puis réponses API contrôlées pour les scénarios d’envoi.
+Les cas couvrent notamment les empreintes invalides, le tag déplacé, la pagination,
+les erreurs API et le refus de modifier une release publiée.
 
 Ces contrôles ne compilent pas Correcte, ne téléchargent pas le modèle et
 n’effectuent aucune écriture GitHub. Ils ne remplacent pas la compilation et les
 tests natifs, ni une validation des permissions et de la visibilité des vrais
-brouillons avec le token GitHub. La vérification des chemins porte sur les entrées
-directes des jobs actuels ; elle ne constitue pas un interpréteur complet de tous
-les scripts et expressions GitHub Actions.
+brouillons avec le token GitHub. Aucun shell n’est extrait du YAML et aucun
+parseur maison n’essaie d’interpréter les expressions GitHub Actions.
 
 ### Contrôles sur GitHub
 
@@ -173,6 +173,22 @@ Les journaux sont envoyés même après un échec si les fichiers ont déjà ét
 Les étapes suivantes et les artefacts de succès peuvent manquer si un job échoue.
 
 ## 6. Préparer une release
+
+La logique est dans `packaging/release/` et peut être appelée depuis n’importe
+quel répertoire. Les workflows transmettent les paramètres ; ils gèrent les
+permissions et les artefacts.
+
+| Script | Arguments | Résultat |
+| --- | --- | --- |
+| `verify-tag.sh` | Tag, dépôt Git, SHA d’événement push facultatif | Vérifie tag, versions Cargo et appartenance à `origin/main` ; écrit `tag`, `sha`, `version` sur stdout. |
+| `record-packages.sh` | Dossier des paquets, SHA applicatif, révision moteur, qualification `true` ou `false` | Vérifie les noms et versions ; écrit les empreintes et métadonnées dans ce dossier. |
+| `prepare-draft.sh` | Dossier des paquets, tag, version, SHA applicatif | Vérifie fichiers et tag distant, puis crée ou complète le brouillon. Nécessite `GH_REPO` et `GH_TOKEN`. |
+
+Les jobs de métadonnées et de brouillon récupèrent les outils au
+`github.workflow_sha`. Le SHA de l’application est transmis séparément : le commit
+des outils ne doit jamais être enregistré à sa place dans `build-info.txt`.
+Les diagnostics des scripts vont sur stderr ; aucun script n’écrit lui-même dans
+`GITHUB_OUTPUT`.
 
 `release.yml` enchaîne quatre jobs :
 
