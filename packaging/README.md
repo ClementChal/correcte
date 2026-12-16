@@ -71,9 +71,9 @@ When finished, shut down the VM and discard its test profile and disk or snapsho
 
 ## Build packages on GitHub Actions
 
-1. Push a branch from Linux and open a PR. In the **CI** run, inspect both native jobs and the Windows package job. The success artifacts include **windows-bundle**, **windows-installer** and **release-files**. The PR runs smoke tests without downloading the model.
-2. Run **Packages → Run workflow** on the branch with qualification enabled to download the pinned model and run offline inference on both operating systems. Download the packages and reports from the completed run. GitHub requires sign-in and repository read access for workflow artifact downloads. Dispatching a workflow requires repository write access and a workflow present on the default branch.
-3. After merge and version bump, create an annotated tag on the tested main commit matching the Cargo version, for example `git tag -a v0.1.0 -m 'Correcte 0.1.0'`. Push it with `git push origin v0.1.0`. Use tag protection rules to restrict who can create or change release tags. To repeat an existing tag build, dispatch **Draft release** from main with that tag.
-4. The tag workflow verifies the exact source SHA, runs both native checks, qualifies both packages and creates or updates a release draft. The draft includes **SHA256SUMS** and **build-info.txt**. Check the SHA-256 files and run the [manual desktop validation](windows/VALIDATION.md) before publishing from GitHub Releases. Release editors can access the draft while it is private.
+1. Push a branch and open a PR. The **CI** workflow runs tests, builds both packages, and checks their installation. Download **debian-package**, **windows-installer**, and test reports from the run's **Artifacts** section. PRs and pushes to `main` do not download the AI model or publish a release.
+2. Before tagging, perform the [manual desktop validation](windows/VALIDATION.md) and Linux VM checks above. Merge the changes and a matching Cargo version update into `main`.
+3. Create a new annotated `vMAJOR.MINOR.PATCH` tag on that main commit and push it. The tag must match `Cargo.toml` and `Cargo.lock`. Never move an existing release tag. See the [CI guide](../.github/CI.md#3-publish-a-release-from-a-new-tag) for commands.
+4. The same workflow tests and builds the tagged commit, adds real offline model qualification on both platforms, then automatically publishes a GitHub Release with the tested `.deb`, `Setup.exe`, **SHA256SUMS**, and **build-info.txt**. No separate workflow dispatch or draft publication is needed.
 
 The first package releases are unsigned. The Windows installer does not update the app automatically.

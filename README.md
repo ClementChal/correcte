@@ -68,7 +68,7 @@ Keep `theme`, `language`, and `model_path` above `[shortcuts]`. Use `Control` wi
 
 ## Build and troubleshoot
 
-The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and draft releases. For a development build on Debian, install Rustup and the following dependencies, then run these commands from the repository root.
+The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and automatic releases. For a development build on Debian, install Rustup and the following dependencies, then run these commands from the repository root.
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig-dev ca-certificates curl
