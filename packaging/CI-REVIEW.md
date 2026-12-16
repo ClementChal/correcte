@@ -1,5 +1,7 @@
 # Windows CI review — 2026-12-15
 
+Historical review of the previous CI. The current single-workflow design is documented in [CI and releases](../.github/CI.md).
+
 ## Scope and evidence
 
 Reviewed `ci.yml`, `packages.yml`, `release.yml`, all Windows build/staging/packaging scripts, and installer/engine qualification scripts. The latest hosted screenshot confirms successful Debian and Windows checks, both bundle builds, Debian installation tests, and native Inno compilation. Windows packaging reached the final shortcut assertion after the lock-handling and DLL-cleanup scenarios. It did not reach uninstall or model qualification.

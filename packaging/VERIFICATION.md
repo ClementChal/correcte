@@ -1,5 +1,38 @@
 # Windows port verification
 
+## Single CI workflow — 2026-12-16
+
+The current flow replaces the three nested workflows and draft lifecycle with one
+`ci.yml`: native tests, packages and installation checks, then automatic publication
+only for version tags after real-model qualification. Every job uses the triggering
+commit. Package compilation is no longer repeated in the unit-test jobs; Windows
+build and installer validation share one runner. Older sections below record
+historical implementations, not the current release procedure. See
+[CI and releases](../.github/CI.md).
+
+Local evidence for this change:
+
+- Actionlint with ShellCheck, direct ShellCheck on the release helpers, shell syntax,
+  Rust formatting, Clippy with warnings denied, and all 57 Linux unit tests passed.
+  Unix socket tests needed execution outside the socket-restricting sandbox.
+- Tag and package fixtures passed, including annotated/lightweight tags, invalid
+  versions, mismatched commits, lock versions, commits outside main, package headers,
+  file names, and checksums. Eight publication cases passed against the actual helper
+  with only the external GitHub CLI call simulated. Invalid files/metadata fail before
+  that call; existing-release/API failures propagate without update attempts.
+- A clean temporary copy of the complete candidate passed the tag preflight. A
+  working-tree Cargo version mismatch was rejected. Removing the qualification
+  metadata check in an isolated copy made publication tests fail as expected.
+- The production Linux build, staging and Debian packaging completed on Debian 13
+  with the pinned engine checkout and cached dependencies. The resulting 0.1.2
+  package passed installation, real-model engine inference and UI correction inside
+  disposable Docker containers without networking. The UI returned `She has a dog.`
+  and its engine stopped after closing the application.
+- No live release was created, updated, or published. Native Windows execution,
+  hosted artifact transfer, and GitHub token permissions still require the first
+  hosted run. The existing native Windows/CRT and offline qualification scripts
+  remain in the workflow; no qualification test was disabled.
+
 Implementation branch: `feat/windows-port-ci`. These results describe local verification of the port. They do not certify a native Windows build or an executed GitHub Actions run.
 
 ## Checks completed

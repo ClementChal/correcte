@@ -28,13 +28,14 @@ git -C "$work/source" -c user.name=Fixture -c user.email=fixture@example.invalid
     -c tag.gpgsign=false tag -a v1.2.3 -m fixture
 git -C "$work/source" tag v1.2.4
 
-# The old app source deliberately contains no release tooling.
+# Manifest verification must not depend on other application files or tooling.
 test ! -e "$work/source/packaging/release/verify-tag.sh"
 cd "$work"
 bash "$verify" v1.2.3 "$work/source" "$sha" > outputs
 grep -Fx "sha=$sha" outputs
 grep -Fx 'version=1.2.3' outputs
 expect_failure bash "$verify" v9.9.9 "$work/source"
+expect_failure bash "$verify" v1.2.3-beta.1 "$work/source"
 expect_failure bash "$verify" v1.2.4 "$work/source"
 expect_failure bash "$verify" v1.2.3 "$work/source" 1111111111111111111111111111111111111111
 git -C "$work/source" tag -d v1.2.3 >/dev/null
@@ -52,7 +53,7 @@ sed -i 's/1.2.3/2.0.0/;s/1.2.5/2.0.0/' "$work/source/Cargo.toml" "$work/source/C
 commit_fixture
 git -C "$work/source" tag v2.0.0
 expect_failure bash "$verify" v2.0.0 "$work/source"
-printf 'Passed: real annotated/simple/missing/mismatched/outside-main tags and old source without tooling\n'
+printf 'Passed: annotated/lightweight/invalid/mismatched/outside-main tags and manifest-only source\n'
 
 mkdir -p "$work/debian/DEBIAN" "$work/packages"
 printf 'Package: correcte\nVersion: 1.2.3-1\nArchitecture: amd64\nMaintainer: Fixture <fixture@example.invalid>\nDescription: Fixture\n' > "$work/debian/DEBIAN/control"

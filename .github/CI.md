@@ -1,213 +1,127 @@
 # CI and releases
 
-CI checks Correcte on Linux and Windows, builds packages, and tests their
-installation. Release preparation adds qualification with the real AI model
-and creates a GitHub Release draft. Publication remains manual.
+[ci.yml](workflows/ci.yml) is the only workflow. It runs on pull requests,
+pushes to `main`, and pushes of `v*` tags. Every job uses the triggering commit;
+there are no reusable workflows, separate source revisions, or manual release inputs.
 
-## Triggers
+| Event | Tests | Packages and installation checks | Model qualification | Publish release |
+| --- | --- | --- | --- | --- |
+| Pull request | Linux and Windows | `.deb` and `Setup.exe` | No | No |
+| Push to `main` | Linux and Windows | `.deb` and `Setup.exe` | No | No |
+| Push of a `vMAJOR.MINOR.PATCH` tag | Linux and Windows | `.deb` and `Setup.exe` | Both platforms | Automatically after all checks pass |
 
-| Event | Workflow | Expected result |
-| --- | --- | --- |
-| Pull request | [CI](workflows/ci.yml), then [Packages](workflows/packages.yml) | Native checks, packages, and installation tests without downloading the model. |
-| Push to `main` | [CI](workflows/ci.yml) | Native checks; this path does not trigger packaging. |
-| Manual Packages run | [Packages](workflows/packages.yml) | Packages and tests; `qualify` enables AI qualification and defaults to `true`. |
-| Push of a `v*` tag | [Draft release](workflows/release.yml) | Tag verification, native checks, qualification, and a release draft. |
-| Manual Draft release run from `main` | [Draft release](workflows/release.yml) | The same process for an existing tag supplied as an input. |
+## 1. Test
 
-The release workflow only accepts `vMAJOR.MINOR.PATCH` tags whose version matches
-`Cargo.toml` and whose commit belongs to the history of `main`. A tag such as
-`v0.2.0-beta.1` therefore fails this validation.
+`workflow-checks` runs the fast local preflight before native jobs start. It checks
+workflow syntax with pinned Actionlint 1.7.7, shell syntax, Cargo version consistency,
+and the release helper tests. For tags it also checks the tag format, version,
+identity with the checked commit, and membership in the history of `origin/main`.
+Errors stop the workflow before expensive builds.
 
-## 1. Check the code
+The `debian` and `windows` jobs then run in parallel: formatting, unit tests, and
+Clippy with warnings treated as errors. Linux uses Debian 13; Windows uses
+Windows Server 2022 and MSVC x64. Rust is pinned by `rust-toolchain.toml`.
+Windows also tests GUI version capture and Inno compiler selection.
 
-### Fast local checks
+## 2. Build packages
 
-From the repository root, before pushing a CI change:
-
-```bash
-bash packaging/tests/ci-preflight.sh v0.1.2
-```
-
-The preflight requires Bash, Git, jq, Python 3.11 or newer, `dpkg-deb`,
-`sha256sum`, and Actionlint. A missing required tool causes an explicit failure.
-On GitHub, the job installs Actionlint 1.7.7 and verifies its archive checksum.
-Locally, add Actionlint to `PATH` or specify its executable:
-
-```bash
-ACTIONLINT=/chemin/vers/actionlint bash packaging/tests/ci-preflight.sh v0.1.2
-```
-
-The tag must exist locally. Another commit can be supplied; the default is
-`HEAD`. The check uses a clean Git archive of that commit without changing local
-files. It verifies Cargo versions, the supplied tag, shell syntax, and workflows
-with Actionlint. Tests call release scripts directly, using real Git repositories
-and Debian packages in temporary directories, then controlled API responses for
-upload scenarios. Cases include invalid checksums, a moved tag, pagination, API
-errors, and refusal to modify a published release.
-
-These checks do not compile Correcte, download the model, or write to GitHub.
-They do not replace native builds and tests, or validation of permissions and
-real draft visibility with the GitHub token. No shell code is extracted from
-YAML, and no custom parser attempts to interpret GitHub Actions expressions.
-
-### Checks on GitHub
-
-The `workflow-checks` job validates release scripts from the workflow commit
-(`github.workflow_sha`). Application jobs separately use `source_sha`, when
-provided, to test the exact release code. This separation allows an older tag
-to be rerun with a corrected workflow, even if the tag does not contain the
-workflow's new tests.
-
-The preflight runs before compilation: the `debian` and `windows` jobs wait for
-it to succeed. A failure is therefore reported before spending time on a full
-native build.
-
-The `debian` and `windows` jobs in `ci.yml` run in parallel:
-
-- **Preparation**: fetch the code, install tools, and restore the Cargo dependency
-  cache. Rust is pinned by `rust-toolchain.toml`.
-- **Formatting**: `cargo fmt --check` rejects formatting differences.
-- **Tests**: `cargo test --locked` runs native tests for the platform.
-- **Analysis**: Clippy rejects warnings with `-D warnings`.
-- **Build**: compile the application in release mode.
-
-Linux uses Debian 13 in a container. Windows uses the `windows-2022` runner,
-MSVC x64, and the statically linked C runtime. Two additional Windows tests check
-version capture from a GUI executable and Inno Setup compiler selection. Native
-command failures stop the PowerShell step.
-
-On a PR, `workflow-checks`, `debian`, and `windows` must succeed before Packages starts.
-
-## 2. Build and stage files
-
-The `debian-build` and `windows-build` jobs in `packages.yml` independently build
-the application and the `llama-server` engine. The engine revision is pinned in
+Both package jobs wait for both native test jobs. The application is compiled in
+release mode only here, together with the CPU engine pinned in
 [engine-revision.txt](../packaging/engine-revision.txt).
 
-Each platform separates responsibilities:
+- `debian-build`: compile, stage files, create the `.deb`, and upload `debian-package`.
+- `debian-test`: download that package and test its installation in a disposable
+  Debian container without networking. This separate Ubuntu job provides Docker.
+- `windows-package`: compile, stage the bundle, verify CRT streams across engine
+  DLLs, build the Inno Setup installer, and test installation, reinstallation,
+  shortcuts, data preservation, and uninstallation. Build and packaging share
+  one runner; no intermediate Windows bundle transfer is needed.
 
-| Step | Linux | Windows | Responsibility |
-| --- | --- | --- | --- |
-| Build | [build.sh](../packaging/linux/build.sh) | [build.ps1](../packaging/windows/build.ps1) | Compile the application and CPU engine. |
-| Stage | [stage.sh](../packaging/linux/stage.sh) | [stage.ps1](../packaging/windows/stage.ps1) | Gather executables, libraries, and licenses, then verify versions. |
-| Package | [package.sh](../packaging/linux/debian/package.sh) | [package-inno.ps1](../packaging/windows/package-inno.ps1) | Turn staged files into a `.deb` or Windows installer. |
+Platform build, staging, and package scripts remain separate in `packaging/linux/`
+and `packaging/windows/`. Inno Setup consumes the staged bundle; replacing it
+still does not require changing the application or engine build.
 
-Windows staging also checks executable dependencies, the engine's UTF-8 manifest,
-and CPU backends. It produces a bundle with a DLL inventory and a `bundle.json`
-manifest containing versions and file checksums. This bundle is independent of
-Inno Setup.
+Font licenses are collected from `ui/assets/fonts/*-LICENSE.txt`. Updating fonts
+and their licenses does not require changing the workflow.
 
-Font licenses are collected automatically from `ui/assets/fonts/*-LICENSE.txt`.
-When changing fonts, update the assets, Slint references, and corresponding
-licenses without changing the scripts. License filenames use ASCII letters,
-digits, `_`, `.`, or `-`. Packaging requires at least one license but cannot
-verify whether it legally covers a font.
+On tags, installation tests also download the approximately 2.1 GB model from
+[model.env](../packaging/tests/model.env), verify its size and checksum, and run
+real offline inference. Linux checks engine and UI correction inside containers
+without networking. Windows checks Unicode paths, authentication, installed DLLs,
+and inference with outbound engine traffic blocked. Qualification failures prevent
+publication; these tests are not replaced by unit tests.
 
-## 3. Test packages
-
-After building, both validation paths run in parallel.
-
-### Debian: `debian-test`
-
-[debian-smoke.sh](../packaging/tests/debian-smoke.sh) installs the `.deb` and its
-dependencies in a disposable Debian image. Installed-package checks then run
-without networking: application version, engine startup, and engine ownership
-by the package.
-
-### Windows: `windows-package`
-
-The job downloads the bundle, installs the verified Inno Setup version, and
-explicitly passes its compiler path to the packager.
-
-- [windows-package-smoke.ps1](../packaging/tests/windows-package-smoke.ps1)
-  checks rejection of invalid bundles, compiles the installer twice, and verifies
-  that the source bundle has not changed.
-- [windows-smoke.ps1](../packaging/tests/windows-smoke.ps1) installs the package
-  into a path containing spaces and accented characters. It checks installed
-  files, current-user registration, shortcuts, and versions.
-- The same script tests locked files, obsolete DLL cleanup, retry after blocked
-  cleanup, and preservation of user data and the customized shortcut. It ends
-  with uninstallation.
-
-The update scenario reinstalls the same version with a simulated previous DLL
-inventory. It does not by itself validate migration between two distinct
-historical releases.
-
-## 4. Qualify local inference
-
-With `qualify: true`, each platform downloads the approximately 2.1 GB model
-defined in [model.env](../packaging/tests/model.env). Tests verify its size and
-SHA-256 before use.
-
-- **Linux**: test the engine over a Unix socket, then correct clipboard text in
-  the UI under Xvfb and verify that the engine stops when the app closes.
-  Test containers have no network access.
-- **Windows**: test the installed engine with Unicode paths, HTTP authentication,
-  DLL loading from the installation directory, and correction of the fixture
-  text. A firewall rule blocks the engine's outbound connections during this test.
-
-PR runs omit this qualification to avoid downloading the model every time.
-Release preparation always enables it.
-
-## 5. Gather deliverables
-
-`package-checksums` waits for `debian-test` and `windows-package` to succeed.
-It verifies version consistency, calculates `SHA256SUMS`, and writes
-`build-info.txt`: version, commit, engine revision, and qualification status.
-
-Artifacts are available on the GitHub Actions run page:
+Packages and reports appear under **Actions → CI → the run → Artifacts**:
 
 | Artifact | Contents |
 | --- | --- |
-| `debian-package` | The `.deb` package. |
-| `windows-bundle` | Executables, DLLs, licenses, and manifest before installer creation. |
-| `windows-installer` | `Correcte-Setup-<version>-x86_64.exe`. |
-| `debian-smoke` | Debian package test log. |
-| `windows-smoke` | Inno Setup installation, reinstallation, and uninstallation logs. |
-| `release-files` | `.deb`, Windows installer, `SHA256SUMS`, and `build-info.txt`. |
+| `debian-package` | `correcte_<version>-1_amd64.deb` |
+| `windows-installer` | `Correcte-Setup-<version>-x86_64.exe` |
+| `debian-smoke` | Debian installation and qualification log |
+| `windows-smoke` | Windows installation and qualification reports |
 
-Logs are uploaded even after a failure if the files have already been created.
-Later steps and success artifacts may be missing if a job fails.
+Artifacts are ZIP downloads; extract them to obtain the installer or Debian package.
+Reports are uploaded after failures when the underlying files exist.
 
-## 6. Prepare a release
+## 3. Publish a release from a new tag
 
-The logic lives in `packaging/release/` and can be called from any directory.
-Workflows pass parameters and manage permissions and artifacts.
+After merging a version change into `main`, use an unused version whose value
+matches both `Cargo.toml` and the Correcte entry in `Cargo.lock`:
 
-| Script | Arguments | Result |
-| --- | --- | --- |
-| `verify-tag.sh` | Tag, Git repository, optional push-event SHA | Verify the tag, Cargo versions, and ancestry in `origin/main`; write `tag`, `sha`, and `version` to stdout. |
-| `record-packages.sh` | Package directory, application SHA, engine revision, qualification `true` or `false` | Verify names and versions; write checksums and metadata to that directory. |
-| `prepare-draft.sh` | Package directory, tag, version, application SHA | Verify files and remote tag, then create or complete the draft. Requires `GH_REPO` and `GH_TOKEN`. |
+```bash
+git switch main
+git pull --ff-only origin main
+git tag -a vX.Y.Z -m "Correcte vX.Y.Z"
+git push origin vX.Y.Z
+```
 
-Metadata and draft jobs retrieve tools at `github.workflow_sha`. The application
-SHA is passed separately: the tools' commit must never be recorded in its place
-in `build-info.txt`. Script diagnostics go to stderr; no script writes directly
-to `GITHUB_OUTPUT`.
+Run each command only after the previous one succeeds. Replace `X.Y.Z` with the
+actual version. Keep release tags immutable: do not move an old tag to new code.
+The tagged commit must contain this workflow. Older tags retain their old workflows.
 
-`release.yml` runs four jobs in sequence:
+The tag starts the same tests and builds as a PR, with model qualification enabled.
+The final `release` job downloads the two packages from this exact run, without
+rebuilding. `record-packages.sh` checks their versions and names, then writes
+`SHA256SUMS` and `build-info.txt` with the commit, engine revision, and qualification
+status. `publish.sh` checks metadata and checksums before invoking
+[`gh release create`](https://cli.github.com/manual/gh_release_create) with the
+four files, generated release notes, and `--verify-tag`.
 
-1. **`verify-tag`**: verify the tag format, its Cargo version, and its commit.
-2. **`test-source`**: call CI on the exact tagged commit.
-3. **`qualified-packages`**: build and qualify both packages on that commit.
-4. **`draft`**: recheck versions, commit, and checksums, then create or update
-   the draft with the four files from `release-files`.
+Publication is automatic: there is no draft approval step. Only this final job has
+`contents: write`. PRs and ordinary branch pushes cannot publish releases.
+The workflow does not update existing releases or overwrite their assets.
+For a transient failure, rerun failed jobs on the same commit. If creation/upload
+partially succeeded, inspect Releases before retrying. The workflow has no
+custom repair or retry loop. For a code change, use a new version and tag.
 
-This workflow does not replace an already published release. Before publishing
-the draft, follow the [Windows checklist](../packaging/windows/VALIDATION.md)
-and the [Linux desktop checks](../packaging/README.md#check-the-desktop-workflow-in-a-vm).
-Passing CI does not replace testing focus, shortcuts, clipboard, DPI, IME, and
-accessibility on a real desktop.
+Desktop checks such as focus, clipboard, display scaling, IME, and accessibility
+still need a real machine. Follow the [Windows checklist](../packaging/windows/VALIDATION.md)
+and [Linux desktop checks](../packaging/README.md#check-the-desktop-workflow-in-a-vm)
+before tagging a release. The installer is unsigned and has no automatic updater.
 
-## Where should changes go?
+## Verify locally before pushing
 
-- **Triggers, runners, job dependencies, and artifacts**: the workflows.
-- **Compilation and staging of distributed content**: the `build` and `stage` scripts.
-- **Debian package format or installer behavior**: the packagers and
-  [correcte.iss](../packaging/windows/inno/correcte.iss).
-- **Installed-product checks**: `packaging/tests/`.
-- **Local build commands**: the [packaging guide](../packaging/README.md).
+From the repository root:
 
-To diagnose a failure, start with the first failing job and step. Skipped
-downstream jobs are usually a consequence of that failure. Then inspect the
-run logs and available test artifacts.
+```bash
+ACTIONLINT=/path/to/actionlint bash packaging/tests/ci-preflight.sh
+cargo fmt --all -- --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+The preflight requires Bash, Git, Python 3.11+, `dpkg-deb`, `sha256sum`, and
+Actionlint. Add Actionlint to `PATH` instead of setting `ACTIONLINT` if preferred.
+Supply a local tag as an optional argument to validate a release candidate:
+`bash packaging/tests/ci-preflight.sh vX.Y.Z`. It must point to `HEAD` and belong
+to `origin/main`. The default checks the working tree, including uncommitted CI edits.
+
+Tests call production release helpers with temporary Git repositories and real
+Debian package fixtures. Publication tests simulate only the GitHub CLI call:
+invalid metadata or files must fail before it is invoked. No local preflight
+publishes a release, downloads the model, or compiles the application.
+
+For native packaging and qualification commands, see the
+[packaging guide](../packaging/README.md). Linux cannot validate native MSVC,
+Windows installer behavior, or GitHub token permissions. Those remain checks for
+the hosted run; local success does not prove them.
