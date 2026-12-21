@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::i18n::Language;
 
 pub(crate) use error::{CorrectionError, CorrectionErrorCategory};
-pub(crate) use llama_server::valid_model_path;
+pub(crate) use llama_server::{EngineMode, valid_model_path};
 pub(crate) use worker::{CorrectionWorker, PreparationError, PreparationReply, WorkerRequest};
 
 #[derive(Clone, Copy)]
@@ -21,7 +21,7 @@ pub(crate) struct EngineTimeouts {
 impl Default for EngineTimeouts {
     fn default() -> Self {
         Self {
-            startup: Duration::from_secs(45),
+            startup: Duration::from_secs(15),
             request: Duration::from_secs(120),
         }
     }

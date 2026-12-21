@@ -19,53 +19,32 @@ pub(super) struct LlamaServer {
     connection: Connection,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EngineMode {
+    #[default]
+    Auto,
+    Cpu,
+}
+
 pub(crate) fn valid_model_path(path: &Path) -> bool {
     path.is_absolute() && path.is_file()
 }
 
 impl LlamaServer {
-    pub(super) fn start(model_path: &Path, engine_program: &Path) -> Result<Self, CorrectionError> {
+    pub(super) fn start(
+        model_path: &Path,
+        engine_program: &Path,
+        mode: EngineMode,
+    ) -> Result<Self, CorrectionError> {
         if !valid_model_path(model_path) {
             return Err(CorrectionError::InvalidModelPath);
         }
         let mut connection = Connection::new()?;
-        let mut command = Command::new(engine_program);
-        if let Some(directory) = engine_program.parent().filter(|path| path.is_absolute()) {
-            // ggml also searches the working directory for CPU backend libraries.
-            command
-                .current_dir(directory)
-                .env_remove("GGML_BACKEND_PATH");
-        }
-        // The configured GGUF and explicit flags define this private instance.
-        for (name, _) in std::env::vars_os() {
-            if name
-                .as_encoded_bytes()
-                .get(..10)
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"LLAMA_ARG_"))
-            {
-                command.env_remove(name);
-            }
-        }
-        command
-            .env_remove("LLAMA_API_KEY")
-            .arg("--model")
-            .arg(model_path)
-            .args([
-                "--offline",
-                "--n-gpu-layers",
-                "0",
-                "--ctx-size",
-                "4096",
-                "--parallel",
-                "1",
-                "--no-context-shift",
-                "--no-webui",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        let mut command = engine_command(model_path, engine_program, mode);
         connection.configure(&mut command);
-        Self::spawn(&mut command, connection)
+        let server = Self::spawn(&mut command, connection)?;
+        log::info!("engine_mode_requested mode={mode:?}");
+        Ok(server)
     }
 
     pub(super) fn spawn(
@@ -125,6 +104,63 @@ impl LlamaServer {
     }
 }
 
+fn engine_command(model_path: &Path, engine_program: &Path, mode: EngineMode) -> Command {
+    let mut command = Command::new(engine_program);
+    command.env_remove("GGML_BACKEND_PATH");
+    if let Some(directory) = engine_program.parent().filter(|path| path.is_absolute()) {
+        // Vulkan stays outside ggml's automatic search path so CPU never initializes its driver.
+        command.current_dir(directory);
+        let backend = directory
+            .join("backends")
+            .join(if cfg!(target_os = "windows") {
+                "ggml-vulkan.dll"
+            } else {
+                "libggml-vulkan.so"
+            });
+        if mode == EngineMode::Auto && backend.is_file() {
+            command.env("GGML_BACKEND_PATH", backend);
+        }
+    }
+    // The configured GGUF and explicit flags define this private instance.
+    for (name, _) in std::env::vars_os() {
+        if name
+            .as_encoded_bytes()
+            .get(..10)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"LLAMA_ARG_"))
+        {
+            command.env_remove(name);
+        }
+    }
+    command
+        .env_remove("LLAMA_API_KEY")
+        .arg("--model")
+        .arg(model_path)
+        .args([
+            "--offline",
+            "--ctx-size",
+            "4096",
+            "--parallel",
+            "1",
+            "--no-context-shift",
+            "--no-webui",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    match mode {
+        EngineMode::Auto => command.args([
+            "--n-gpu-layers",
+            "auto",
+            "--fit",
+            "on",
+            "--split-mode",
+            "none",
+        ]),
+        EngineMode::Cpu => command.args(["--device", "none", "--n-gpu-layers", "0"]),
+    };
+    command
+}
+
 fn wait_until_ready(
     deadline: Instant,
     mut probe: impl FnMut(Duration) -> Result<bool, CorrectionError>,
@@ -155,3 +191,7 @@ fn check_running(child: &mut ManagedChild, cancelled: &AtomicBool) -> Result<(),
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/correction/llama_server.rs"]
+mod tests;

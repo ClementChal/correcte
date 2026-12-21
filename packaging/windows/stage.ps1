@@ -41,7 +41,10 @@ try {
     if ($codePage.InnerText -cne 'UTF-8') { throw 'The packaged engine must embed a UTF-8 active code page.' }
     Remove-Item -LiteralPath $embeddedManifest
 
-    # CPU backends load dynamically. Follow PE dependencies from both executables and every CPU variant.
+    # Vulkan is loaded explicitly; CPU fallback must not discover it next to the executable.
+    $null = New-Item -ItemType Directory -Path "$scratch/backends"
+    Copy-Item -LiteralPath "$EngineDirectory/ggml-vulkan.dll" -Destination "$scratch/backends"
+    # Follow PE dependencies from both executables and every dynamically loaded backend.
     $backends = @(Get-ChildItem -LiteralPath $EngineDirectory -Filter 'ggml-cpu-*.dll' -File)
     if ('ggml-cpu-x64.dll' -notin $backends.Name -or $backends.Count -lt 2) {
         throw 'Missing generic or optimized ggml CPU backends.'
@@ -53,7 +56,7 @@ try {
         throw "MSVC x64 redistributables not found: $runtimeDirectory."
     }
     $pending = [System.Collections.Generic.Queue[System.IO.FileInfo]]::new()
-    Get-ChildItem -LiteralPath $scratch -File | ForEach-Object { $pending.Enqueue($_) }
+    Get-ChildItem -LiteralPath $scratch -Recurse -File | ForEach-Object { $pending.Enqueue($_) }
     while ($pending.Count -gt 0) {
         $binary = $pending.Dequeue()
         $imports = & dumpbin.exe /headers /dependents $binary.FullName
@@ -62,7 +65,9 @@ try {
         }
         $imports | Where-Object { $_ -match '^\s+[\w.\-]+\.dll\s*$' } | ForEach-Object {
             $dll = $_.Trim()
-            if ($dll -match '^(msvcp\d|vcruntime\d|concrt\d|vcomp\d)') {
+            if ($binary.Name -ieq 'ggml-vulkan.dll' -and $dll -ieq 'vulkan-1.dll') {
+                # The optional loader belongs to the GPU driver; missing it leaves CPU usable.
+            } elseif ($dll -match '^(msvcp\d|vcruntime\d|concrt\d|vcomp\d)') {
                 # Never satisfy VC runtime imports using the build host's System32.
                 $runtime = Join-Path $runtimeDirectory $dll
                 if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
@@ -83,13 +88,15 @@ try {
             }
         }
     }
-    Get-ChildItem -LiteralPath $scratch -Filter '*.dll' -File | Sort-Object Name |
-        Select-Object -ExpandProperty Name |
+    Get-ChildItem -LiteralPath $scratch -Filter '*.dll' -Recurse -File | Sort-Object FullName |
+        ForEach-Object { [IO.Path]::GetRelativePath($scratch, $_.FullName).Replace('\', '/') } |
         Set-Content -LiteralPath "$scratch/engine-dlls.txt" -Encoding ascii
 
     Copy-Item -LiteralPath "$EngineSource/LICENSE" -Destination "$scratch/licenses/llama.cpp-LICENSE"
     Copy-Item -LiteralPath "$EngineSource/licenses/LICENSE-jsonhpp" -Destination "$scratch/licenses/llama.cpp-LICENSE-jsonhpp"
     Copy-Item -LiteralPath "$EngineSource/vendor/cpp-httplib/LICENSE" -Destination "$scratch/licenses/llama.cpp-LICENSE-httplib"
+    Get-ChildItem -LiteralPath "$project/packaging/licenses" -Filter '*-LICENSE' -File |
+        Copy-Item -Destination "$scratch/licenses"
     $fontLicenses = @(Get-ChildItem -LiteralPath "$project/ui/assets/fonts" -Filter '*-LICENSE.txt' -File)
     if (-not $fontLicenses.Count) { throw 'No font licenses found in ui/assets/fonts.' }
     $null = New-Item -ItemType Directory -Path "$scratch/licenses/fonts"

@@ -27,7 +27,7 @@ fn missing_or_invalid_local_settings_keep_the_defaults() {
     let assert_defaults = || {
         let settings = RuntimeSettings::load(&path, |_| None);
         assert_eq!(settings.log_level, log::LevelFilter::Info);
-        assert_eq!(settings.engine_timeouts.startup, Duration::from_secs(45));
+        assert_eq!(settings.engine_timeouts.startup, Duration::from_secs(15));
         assert_eq!(settings.engine_timeouts.request, Duration::from_secs(120));
     };
 
@@ -38,6 +38,24 @@ fn missing_or_invalid_local_settings_keep_the_defaults() {
     )
     .expect("write invalid settings");
     assert_defaults();
+}
+
+#[test]
+fn engine_placement_defaults_to_auto_and_accepts_cpu() {
+    use crate::correction::EngineMode;
+
+    for (text, expected) in [
+        ("", EngineMode::Auto),
+        ("engine_mode = 'auto'", EngineMode::Auto),
+        ("engine_mode = 'cpu'", EngineMode::Cpu),
+        ("engine_mode = 'invalid'", EngineMode::Auto),
+        ("engine_mode = 1", EngineMode::Auto),
+    ] {
+        assert_eq!(
+            toml::from_str::<Config>(text).unwrap().engine_mode(),
+            expected
+        );
+    }
 }
 
 #[test]

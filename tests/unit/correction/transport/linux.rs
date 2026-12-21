@@ -231,7 +231,7 @@ exec sleep 30
     let mut server = None;
     let result = prepare_server(
         &mut server,
-        &mut || LlamaServer::start(&model, &engine),
+        &mut || LlamaServer::start(&model, &engine, crate::correction::EngineMode::Cpu),
         Duration::from_millis(500),
         &AtomicBool::new(false),
     );
@@ -248,7 +248,12 @@ fn detects_engine_exit_before_readiness() {
     let directory = tempfile::tempdir().unwrap();
     let model = directory.path().join("model.gguf");
     std::fs::write(&model, "").unwrap();
-    let mut server = LlamaServer::start(&model, Path::new("/usr/bin/false")).unwrap();
+    let mut server = LlamaServer::start(
+        &model,
+        Path::new("/usr/bin/false"),
+        crate::correction::EngineMode::Cpu,
+    )
+    .unwrap();
     assert!(matches!(
         server.wait_until_ready(Duration::from_secs(2), &AtomicBool::new(false)),
         Err(CorrectionError::ServerExited(_))

@@ -85,6 +85,11 @@ begin
   Result := True;
 end;
 
+function IsEngineDll(const Name: String): Boolean;
+begin
+  Result := IsDllBasename(Name) or (CompareText(Name, 'backends/ggml-vulkan.dll') = 0);
+end;
+
 function ContainsDll(const Dlls: TArrayOfString; const Name: String): Boolean;
 var
   I: Integer;
@@ -111,7 +116,7 @@ begin
   for I := 0 to GetArrayLength(Names) - 1 do
   begin
     Name := Names[I];
-    if IsDllBasename(Name) and not ContainsDll(PreviousEngineDlls, Name) then
+    if IsEngineDll(Name) and not ContainsDll(PreviousEngineDlls, Name) then
     begin
       Count := GetArrayLength(PreviousEngineDlls);
       SetArrayLength(PreviousEngineDlls, Count + 1);
@@ -192,7 +197,7 @@ begin
   for I := 0 to GetArrayLength(PreviousEngineDlls) - 1 do
   begin
     Name := PreviousEngineDlls[I];
-    if IsDllBasename(Name) and not ContainsDll(InstalledEngineDlls, Name) then
+    if IsEngineDll(Name) and not ContainsDll(InstalledEngineDlls, Name) then
     begin
       FileName := ExpandConstant('{app}\') + Name;
       if FileExists(FileName) and not DeleteFile(FileName) then

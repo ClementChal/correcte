@@ -38,7 +38,7 @@ try {
     $process = Start-Process -FilePath $Engine -ArgumentList @(
         '--host', '127.0.0.1', '--port', $port,
         '--api-key-file', ('"{0}"' -f $keyPath), '--model', ('"{0}"' -f $modelPath),
-        '--offline', '--n-gpu-layers', '0', '--ctx-size', '4096', '--parallel', '1', '--no-webui'
+        '--offline', '--device', 'none', '--n-gpu-layers', '0', '--ctx-size', '4096', '--parallel', '1', '--no-webui'
     ) -WorkingDirectory $work -PassThru -RedirectStandardOutput "$work/stdout.log" -RedirectStandardError "$work/stderr.log"
     $base = "http://127.0.0.1:$port"
     $deadline = (Get-Date).AddSeconds(120)
@@ -73,6 +73,9 @@ try {
     }
 
     $process.Refresh()
+    if (@($process.Modules | Where-Object ModuleName -EQ 'ggml-vulkan.dll').Count) {
+        throw 'CPU qualification must not load the Vulkan backend.'
+    }
     $loadedBackends = @($process.Modules | Where-Object ModuleName -Like 'ggml-cpu-*.dll')
     if (-not $loadedBackends -or
         $loadedBackends.Where({ $_.FileName -ine (Join-Path (Split-Path -Parent $Engine) $_.ModuleName) }).Count) {

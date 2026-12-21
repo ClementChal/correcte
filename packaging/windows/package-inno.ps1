@@ -16,9 +16,9 @@ if ($manifest.version -isnot [string] -or $manifest.version -cnotmatch '^\d+\.\d
     throw 'Invalid or incompatible bundle metadata.'
 }
 $required = @(
-    'correcte.exe', 'llama-server.exe', 'ggml-cpu-x64.dll', 'README.md', 'engine-dlls.txt',
+    'correcte.exe', 'llama-server.exe', 'ggml-cpu-x64.dll', 'backends/ggml-vulkan.dll', 'README.md', 'engine-dlls.txt',
     'licenses/llama.cpp-LICENSE', 'licenses/llama.cpp-LICENSE-jsonhpp',
-    'licenses/llama.cpp-LICENSE-httplib'
+    'licenses/llama.cpp-LICENSE-httplib', 'licenses/Vulkan-Headers-LICENSE', 'licenses/SPIRV-Headers-LICENSE'
 )
 foreach ($file in $required) {
     if (-not $manifest.files.Contains($file)) { throw "Required file missing from manifest: $file." }
@@ -35,16 +35,17 @@ $payload = @($entries.Where({ -not $_.PSIsContainer -and $_.FullName -ne $manife
 if ($payload.Count -ne $manifest.files.Count) { throw 'Bundle differs from its manifest.' }
 foreach ($file in $payload) {
     $relative = [IO.Path]::GetRelativePath($bundle, $file.FullName).Replace('\', '/')
-    if ($relative -cnotmatch '^(correcte\.exe|llama-server\.exe|README\.md|engine-dlls\.txt|[A-Za-z0-9][A-Za-z0-9_.-]*\.dll|licenses/[\w.-]+|licenses/fonts/[\w.-]+-LICENSE\.txt)$' -or
+    if ($relative -cnotmatch '^(correcte\.exe|llama-server\.exe|README\.md|engine-dlls\.txt|backends/ggml-vulkan\.dll|[A-Za-z0-9][A-Za-z0-9_.-]*\.dll|licenses/[\w.-]+|licenses/fonts/[\w.-]+-LICENSE\.txt)$' -or
         $manifest.files[$relative] -cnotmatch '^[0-9a-f]{64}$' -or
         (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $manifest.files[$relative]) {
         throw "Unexpected or modified bundle file: $relative."
     }
 }
 $inventory = @(Get-Content -LiteralPath "$bundle/engine-dlls.txt")
-$dlls = @(Get-ChildItem -LiteralPath $bundle -Filter '*.dll' -File | Select-Object -ExpandProperty Name)
+$dlls = @(Get-ChildItem -LiteralPath $bundle -Filter '*.dll' -Recurse -File |
+    ForEach-Object { [IO.Path]::GetRelativePath($bundle, $_.FullName).Replace('\', '/') })
 if ($inventory.Count -ne $dlls.Count -or
-    $inventory.Where({ $_ -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*\.dll$' }).Count -or
+    $inventory.Where({ $_ -cnotmatch '^(backends/ggml-vulkan\.dll|[A-Za-z0-9][A-Za-z0-9_.-]*\.dll)$' }).Count -or
     (Compare-Object $dlls $inventory)) {
     throw 'DLL inventory must list exactly the DLLs in the bundle.'
 }

@@ -14,13 +14,14 @@ if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
     throw 'Run this script in an x64 Developer PowerShell for Visual Studio.'
 }
 
-$build = "$project/target/dist/windows-x86_64/llama-cpu"
+$build = "$project/target/dist/windows-x86_64/llama"
 if (Test-Path -LiteralPath $build) { Remove-Item -LiteralPath $build -Recurse -Force }
 $cmakeFlags = @(
     # ggml-base returns FILE* to llama: all engine DLLs must share the same CRT.
     '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL',
     '-DBUILD_SHARED_LIBS=ON', '-DGGML_NATIVE=OFF', '-DGGML_BACKEND_DL=ON',
     '-DGGML_CPU_ALL_VARIANTS=ON', '-DGGML_OPENMP=OFF',
+    '-DGGML_VULKAN=ON', '-DGGML_CUDA=OFF', '-DGGML_HIP=OFF', '-DGGML_SYCL=OFF',
     '-DLLAMA_OPENSSL=OFF', '-DLLAMA_BUILD_UI=OFF', '-DLLAMA_USE_PREBUILT_UI=OFF', '-DLLAMA_BUILD_APP=OFF',
     '-DLLAMA_BUILD_TESTS=OFF', '-DLLAMA_BUILD_EXAMPLES=OFF'
 )

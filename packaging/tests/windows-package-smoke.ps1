@@ -21,6 +21,12 @@ try {
     Copy-Item -LiteralPath $bundle -Destination "$scratch/incompatible" -Recurse
     Copy-Item -LiteralPath $bundle -Destination "$scratch/invalid-inventory" -Recurse
     Copy-Item -LiteralPath $bundle -Destination "$scratch/missing-font-licenses" -Recurse
+    Copy-Item -LiteralPath $bundle -Destination "$scratch/missing-vulkan" -Recurse
+    $manifestPath = "$scratch/missing-vulkan/bundle.json"
+    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable
+    $manifest.files.Remove('backends/ggml-vulkan.dll')
+    Remove-Item -LiteralPath "$scratch/missing-vulkan/backends/ggml-vulkan.dll"
+    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath
     $manifestPath = "$scratch/missing-font-licenses/bundle.json"
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable
     @($manifest.files.Keys | Where-Object { $_ -like 'licenses/fonts/*' }) | ForEach-Object {
@@ -39,7 +45,7 @@ try {
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable
     $manifest.files['engine-dlls.txt'] = (Get-FileHash -LiteralPath $invalidInventory).Hash.ToLowerInvariant()
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath
-    foreach ($case in 'incomplete', 'incompatible', 'invalid-inventory', 'missing-font-licenses') {
+    foreach ($case in 'incomplete', 'incompatible', 'invalid-inventory', 'missing-font-licenses', 'missing-vulkan') {
         $rejected = $false
         try { & $packager -BundleDirectory "$scratch/$case" -OutputDirectory "$scratch/output" -CompilerPath $CompilerPath }
         catch {
@@ -48,6 +54,7 @@ try {
                 incompatible = 'bundle metadata'
                 'invalid-inventory' = 'DLL inventory'
                 'missing-font-licenses' = 'no font licenses'
+                'missing-vulkan' = 'Required file missing from manifest'
             }
             if ($_.Exception.Message -notmatch $expected[$case]) { throw }
             $rejected = $true

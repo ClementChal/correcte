@@ -14,7 +14,7 @@
 
 ## Install
 
-Correcte targets **Debian 13 amd64** with GNOME on X11 and **Windows 11 x64**. Both packages include the CPU correction engine. See [GitHub Releases](https://github.com/ClementChal/correcte/releases) for published packages.
+Correcte targets **Debian 13 amd64** with GNOME on X11 and **Windows 11 x64**. Both packages include the correction engine with automatic Vulkan GPU acceleration and CPU fallback. A compatible GPU driver enables acceleration; no GPU or SDK is required to correct on CPU. See [GitHub Releases](https://github.com/ClementChal/correcte/releases) for published packages.
 
 ### Debian
 
@@ -49,6 +49,7 @@ Correcte creates `~/.config/correcte/config.toml` on Debian or `%APPDATA%\Correc
 ```toml
 theme = "system"
 language = "system"
+# engine_mode = "cpu" # Optional: force CPU for troubleshooting.
 # model_path = "/absolute/path/to/model.gguf"
 
 [shortcuts]
@@ -63,8 +64,9 @@ close = "Control+W"
 | `language` | `system` follows the first supported system language and falls back to English. Choose `en`, `fr`, `es`, or `de` to set the interface and the correction instructions. Correcte preserves the language of your text. |
 | `model_path` | Optional absolute path to a compatible local GGUF. Default location on Debian is `$XDG_DATA_HOME/correcte/models/`, usually `~/.local/share/correcte/models/`. On Windows it is `%LOCALAPPDATA%\Correcte\models`. Use a TOML literal string for a Windows path like `'C:\models\model.gguf'`. |
 | `[shortcuts]` | Override editing-window shortcuts. Omitted values keep their defaults. Configure the launcher shortcut in GNOME or Windows. |
+| `engine_mode` | `auto` (default) lets the engine use a compatible GPU or the CPU. `cpu` disables the packaged Vulkan backend. Missing or invalid values use `auto`. |
 
-Keep `theme`, `language`, and `model_path` above `[shortcuts]`. Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional `Control` and `Shift`. Correcte rejects duplicate combinations and reserves standard editing shortcuts. Invalid combinations trigger a message and restore the defaults. Escape remains available in addition to the configured close shortcut.
+Keep `theme`, `language`, `model_path`, and `engine_mode` above `[shortcuts]`. Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional `Control` and `Shift`. Correcte rejects duplicate combinations and reserves standard editing shortcuts. Invalid combinations trigger a message and restore the defaults. Escape remains available in addition to the configured close shortcut.
 
 ## Build and troubleshoot
 
@@ -83,11 +85,13 @@ Correcte reads an optional `.env` from the directory it launches in. Exported va
 
 ```dotenv
 CORRECTE_LOG_LEVEL=info
-CORRECTE_ENGINE_STARTUP_TIMEOUT_SECS=45
+CORRECTE_ENGINE_STARTUP_TIMEOUT_SECS=15
 CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=120
 ```
 
 Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and positive whole seconds for each timeout.
+
+Correcte preloads the engine after the first window display. Startup gets 15 seconds per attempt by default. If automatic startup exits or times out, Correcte retries once on CPU with a fresh 15-second budget, then keeps CPU for the session. Opening Correcte again retries automatic placement when `engine_mode` is `auto`. No GPU is a normal CPU startup, not a failure. A crash during correction reports the error without replaying the request; the next correction uses CPU. The 120-second request timeout is separate.
 
 On Linux, logs are stored in `$XDG_STATE_HOME/correcte/logs/`, usually `~/.local/state/correcte/logs/`. On Windows, logs are in `%LOCALAPPDATA%\Correcte\logs`. Correcte keeps the current log and one archive, rotating at around 1 MiB. Logs record timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded. Correcte can still run when the log directory is unavailable or another instance owns the log.
 

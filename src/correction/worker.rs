@@ -1,6 +1,6 @@
 use std::{
     io,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -12,7 +12,7 @@ use std::{
 
 use crate::session::{Correction, RequestId};
 
-use super::{CorrectionError, EngineTimeouts, llama_server::LlamaServer};
+use super::{CorrectionError, EngineMode, EngineTimeouts, llama_server::LlamaServer};
 
 pub(crate) type CorrectionReply = (RequestId, Result<String, CorrectionError>);
 
@@ -63,6 +63,7 @@ impl CorrectionWorker {
         engine_program: PathBuf,
         engine_timeouts: EngineTimeouts,
         prompt: &'static str,
+        mode: EngineMode,
     ) -> io::Result<Self> {
         let (requests, queued) = mpsc::channel();
         let (replies, results) = mpsc::channel();
@@ -70,8 +71,8 @@ impl CorrectionWorker {
         let worker_cancelled = Arc::clone(&cancelled);
         let thread = thread::Builder::new().spawn(move || {
             run(
-                &model_path,
-                &engine_program,
+                mode,
+                &mut |mode| LlamaServer::start(&model_path, &engine_program, mode),
                 engine_timeouts,
                 prompt,
                 &queued,
@@ -95,8 +96,8 @@ impl CorrectionWorker {
 }
 
 fn run(
-    model_path: &Path,
-    engine_program: &Path,
+    mut mode: EngineMode,
+    start: &mut impl FnMut(EngineMode) -> Result<LlamaServer, CorrectionError>,
     engine_timeouts: EngineTimeouts,
     prompt: &str,
     requests: &Receiver<WorkerRequest>,
@@ -104,21 +105,25 @@ fn run(
     cancelled: &AtomicBool,
 ) {
     let mut server: Option<LlamaServer> = None;
-    let mut start = || LlamaServer::start(model_path, engine_program);
     while let Ok(request) = requests.recv() {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
         let correction = match request {
             WorkerRequest::Preload => {
-                if let Err(error) = get_or_start_server(&mut server, &mut start) {
+                if let Err(error) = get_or_start_server(&mut server, &mut || start(mode)) {
                     log::warn!("engine_preload_failed error={error}");
                 }
                 continue;
             }
             WorkerRequest::Prepare(reply) => {
-                let result =
-                    prepare_server(&mut server, &mut start, engine_timeouts.startup, cancelled);
+                let result = prepare_engine(
+                    &mut server,
+                    &mut mode,
+                    start,
+                    engine_timeouts.startup,
+                    cancelled,
+                );
                 let _ = reply.send(result.map(|_| ()));
                 continue;
             }
@@ -128,10 +133,16 @@ fn run(
         let id = correction.id;
         let started_at = Instant::now();
         log::info!("correction_started request_id={id:?}");
-        let result = prepare_server(&mut server, &mut start, engine_timeouts.startup, cancelled)
-            .and_then(|current| {
-                current.correct(prompt, &correction.text, engine_timeouts.request, cancelled)
-            });
+        let result = prepare_engine(
+            &mut server,
+            &mut mode,
+            start,
+            engine_timeouts.startup,
+            cancelled,
+        )
+        .and_then(|current| {
+            current.correct(prompt, &correction.text, engine_timeouts.request, cancelled)
+        });
         let duration_ms = started_at.elapsed().as_millis();
         match &result {
             Ok(_) => log::info!("correction_completed request_id={id:?} duration_ms={duration_ms}"),
@@ -142,16 +153,84 @@ fn run(
                 "correction_failed request_id={id:?} duration_ms={duration_ms} error={error}"
             ),
         }
-        if result
-            .as_ref()
-            .is_err_and(|error| !error.can_reuse_server())
+        if let Err(error) = &result
+            && !error.can_reuse_server()
         {
+            if let Some(current) = server.as_mut()
+                && let Ok(Some(status)) = current.exit_status()
+            {
+                use_cpu_after_failure(&mut mode, &CorrectionError::ServerExited(status));
+            }
             server.take();
+            use_cpu_after_failure(&mut mode, error);
         }
         if replies.send((id, result)).is_err() {
             break;
         }
     }
+}
+
+fn use_cpu_after_failure(mode: &mut EngineMode, error: &CorrectionError) -> bool {
+    // A disconnected socket can become observable before the engine's exit status.
+    let should_use_cpu = match error {
+        CorrectionError::ServerExited(_)
+        | CorrectionError::StartupTimeout
+        | CorrectionError::RequestTimeout
+        | CorrectionError::EndpointUnavailable => true,
+        CorrectionError::TransportIo(error) => matches!(
+            error.kind(),
+            io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::BrokenPipe
+                | io::ErrorKind::NotConnected
+                | io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    };
+    if *mode == EngineMode::Auto && should_use_cpu {
+        *mode = EngineMode::Cpu;
+        log::warn!("engine_fallback mode=Cpu error={error}");
+        true
+    } else {
+        false
+    }
+}
+
+fn prepare_engine<'a>(
+    server: &'a mut Option<LlamaServer>,
+    mode: &mut EngineMode,
+    start: &mut impl FnMut(EngineMode) -> Result<LlamaServer, CorrectionError>,
+    timeout: Duration,
+    cancelled: &AtomicBool,
+) -> Result<&'a mut LlamaServer, CorrectionError> {
+    if cancelled.load(Ordering::Relaxed) {
+        server.take();
+        return Err(CorrectionError::Cancelled);
+    }
+    // Preserve a preloaded engine's exit before get_or_start_server discards it.
+    if let Some(current) = server.as_mut() {
+        match current.exit_status() {
+            Ok(Some(status)) => {
+                server.take();
+                use_cpu_after_failure(mode, &CorrectionError::ServerExited(status));
+            }
+            Ok(None) => (),
+            Err(error) => {
+                server.take();
+                return Err(error);
+            }
+        }
+    }
+    let result = prepare_server(server, &mut || start(*mode), timeout, cancelled).map(|_| ());
+    if let Err(error) = &result
+        && !cancelled.load(Ordering::Relaxed)
+        && use_cpu_after_failure(mode, error)
+    {
+        // The CPU gets a fresh deadline even when automatic startup used its entire budget.
+        return prepare_server(server, &mut || start(*mode), timeout, cancelled);
+    }
+    result?;
+    Ok(server.as_mut().expect("ready server exists"))
 }
 
 pub(super) fn prepare_server<'a>(

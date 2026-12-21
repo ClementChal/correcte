@@ -14,6 +14,10 @@ Close Correcte before running a newer Setup. A running copy of Correcte or its e
 
 ## Build on Windows
 
+Install the LunarG Vulkan SDK 1.4.313.2 for compilation and make its `Bin` available in PATH with `VULKAN_SDK` pointing to its root. This version includes the SPIRV-Headers CMake package required by the engine. The CI downloads that pinned SDK and checks its LunarG Authenticode signature before extraction. It does not install GPU drivers or register SDK layers.
+
+The bundle keeps `ggml-vulkan.dll` under `backends/` and includes it in the relative DLL inventory. Correcte loads it explicitly in automatic mode. CPU mode never loads that module. The Vulkan loader (`vulkan-1.dll`) and hardware driver come from the user's GPU driver installation; missing them leaves CPU correction available. No SDK is required on the user's machine. `engine_mode = "cpu"` in `config.toml` forces CPU for troubleshooting.
+
 Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, Git, Rustup, PowerShell 7.4 or newer, CMake and Ninja. Use an x64 Developer PowerShell from the repository root. The root toolchain file pins the Rust compiler. The Windows build clears the previous CMake output and builds baseline x64 and CPU-specific backend DLLs. The Rust executable uses a static runtime; the engine DLLs share the dynamic MSVC runtime because they exchange CRT file streams. Staging recursively collects the required x64 runtime DLLs from Visual Studio's `VCToolsRedistDir`, includes them in the bundle inventory and checks the engine's UTF-8 manifest. No separately installed VC redistributable is required. App-local runtime updates require rebuilding and redistributing Correcte.
 
 ```powershell
@@ -25,7 +29,7 @@ git -C ../llama.cpp checkout --detach $revision
 $env:CMAKE_BUILD_PARALLEL_LEVEL = '4'
 ./packaging/windows/build.ps1 -EngineSource ../llama.cpp
 $version = ((cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object name -EQ 'correcte').version
-./packaging/windows/stage.ps1 -Application target/x86_64-pc-windows-msvc/release/correcte.exe -EngineDirectory target/dist/windows-x86_64/llama-cpu/bin -EngineSource ../llama.cpp -Version $version -EngineRevision $revision
+./packaging/windows/stage.ps1 -Application target/x86_64-pc-windows-msvc/release/correcte.exe -EngineDirectory target/dist/windows-x86_64/llama/bin -EngineSource ../llama.cpp -Version $version -EngineRevision $revision
 ```
 
 To package a staged bundle on any Windows build machine, install the pinned Inno Setup 6.7.0. Add ISCC.exe to PATH for a custom Inno install location. Copy or download the whole bundle directory. The packager verifies the target, metadata, notices, DLL inventory, and file hashes before invoking ISCC. Setup preserves the prior inventory until it removes obsolete bundle DLLs. If a DLL is locked, close the program that holds it and run Setup again.

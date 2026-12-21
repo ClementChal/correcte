@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use crate::correction::EngineTimeouts;
+use crate::correction::{EngineMode, EngineTimeouts};
 
 const DEFAULT_CONFIG: &str = r#"# Set this to use a specific local GGUF model.
 # model_path = "/path/to/model.gguf"
@@ -16,6 +16,9 @@ language = "system"
 
 # Window appearance: system, light, or dark.
 theme = "system"
+
+# Engine placement: auto, or cpu to disable GPU acceleration.
+# engine_mode = "auto"
 
 # Optional window shortcuts
 # [shortcuts]
@@ -29,6 +32,7 @@ pub(crate) struct Config {
     pub(crate) language: Option<String>,
     pub(crate) model_path: Option<PathBuf>,
     theme: Option<toml::Value>,
+    engine_mode: Option<toml::Value>,
     #[serde(default)]
     pub(crate) shortcuts: ShortcutConfig,
 }
@@ -42,6 +46,19 @@ pub(crate) enum Theme {
 }
 
 impl Config {
+    pub(crate) fn engine_mode(&self) -> EngineMode {
+        match self.engine_mode.as_ref().and_then(toml::Value::as_str) {
+            Some("cpu") => EngineMode::Cpu,
+            Some("auto") => EngineMode::Auto,
+            _ => {
+                if self.engine_mode.is_some() {
+                    log::warn!("engine_mode_config_invalid");
+                }
+                EngineMode::Auto
+            }
+        }
+    }
+
     pub(crate) fn theme(&self) -> Theme {
         match self.theme.as_ref().and_then(toml::Value::as_str) {
             Some("light") => Theme::Light,

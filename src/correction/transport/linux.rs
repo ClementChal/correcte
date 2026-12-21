@@ -128,8 +128,14 @@ fn run_curl(
         Some(7) => return Err(CorrectionError::EndpointUnavailable),
         Some(28) => return Err(CorrectionError::RequestTimeout),
         Some(63) => return Err(CorrectionError::InvalidResponse),
-        _ => {
-            return Err(CorrectionError::TransportIo(io::Error::other(
+        code => {
+            let kind = match code {
+                Some(18 | 52) => io::ErrorKind::UnexpectedEof,
+                Some(55 | 56) => io::ErrorKind::ConnectionReset,
+                _ => io::ErrorKind::Other,
+            };
+            return Err(CorrectionError::TransportIo(io::Error::new(
+                kind,
                 status.to_string(),
             )));
         }
