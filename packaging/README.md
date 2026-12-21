@@ -12,7 +12,7 @@ Install Rustup for the compiler pinned in the root toolchain file, then install 
 ```sh
 sudo apt update
 sudo apt install build-essential pkg-config libfontconfig-dev ca-certificates \
-  curl cmake binutils dpkg-dev git
+  curl cmake binutils dpkg-dev git libvulkan-dev glslc spirv-headers
 ```
 
 Clone llama.cpp once and check out the engine revision used by Correcte. If you already have a clean checkout at this revision, pass its path to the build script.
@@ -32,6 +32,8 @@ packaging/linux/debian/package.sh target/dist/linux-x86_64/stage target/debian
 ```
 
 Staging puts the engine and its shared libraries under `/usr/lib/correcte/` and the app under `/usr/bin/`. The Debian packager copies this tree, calculates the library dependencies and adds Debian metadata. It writes the archive under `target/debian/`. The archive version uses the Cargo version and Debian revision `-1`.
+
+The engine includes portable CPU variants and Vulkan. Staging installs `libggml-vulkan.so` into `backends/`; Correcte loads it explicitly only in automatic mode, so CPU fallback never initializes a GPU driver. Debian installs the Vulkan loader through the generated dependencies. The hardware driver comes from the user's system; no SDK is required at runtime. Third-party header notices are shipped from `packaging/licenses/`.
 
 ```sh
 package=target/debian/correcte_0.1.0-1_amd64.deb

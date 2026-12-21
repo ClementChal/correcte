@@ -25,6 +25,12 @@ The script uses a disposable Unicode installation directory and creates user-dat
 
 Run the [installed package smoke and desktop checks](../README.md#check-the-desktop-workflow-in-a-vm). In addition, compare first-window focus, repeat activation, two-monitor placement, custom shortcuts, system theme, model error/retry, and engine cleanup during correction against the previous Debian build.
 
+## GPU selection and fallback
+
+For GPU qualification on both platforms, use a synthetic correction corpus and record the driver, hardware, engine revision and startup/correction times. Start in default `auto` mode, verify the device actually used, then repeat with `engine_mode = "cpu"` above `[shortcuts]` in `config.toml`. Logs record the requested mode, which alone does not prove GPU use. The standalone engine needs `GGML_BACKEND_PATH` pointing to its installed `backends/` Vulkan module for an explicit GPU diagnostic.
+
+Confirm correction without a GPU or SDK, CPU mode without loading the Vulkan module, bounded automatic failure followed by one CPU attempt, no replay of a failed correction, and CPU retention through first-run **Retry**. Reopening the app must restore automatic selection. Use a disposable engine copy for failure injection; do not damage installed drivers. Startup defaults to 15 seconds per attempt (up to two budgets), separate from the 120-second request timeout. Include cold-storage VM startup: local Docker Desktop qualification observed a CPU load around 25 seconds, so record timeout failures and any explicit timeout override.
+
 ## Release workflow checks
 
 Open a test PR and inspect both native CI jobs and the downloaded package artifacts. Run Packages manually with qualification enabled and inspect the real-model smoke reports. Use a test repository or a disposable main-history version/tag to check three release cases.

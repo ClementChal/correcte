@@ -1,7 +1,7 @@
 use std::{mem, path::PathBuf};
 
 use crate::{
-    correction::{CorrectionWorker, EngineTimeouts, PreparationReply},
+    correction::{CorrectionWorker, EngineMode, EngineTimeouts, PreparationReply},
     i18n::Localizer,
     model::{DownloadError, DownloadStatus, ModelDownload},
 };
@@ -11,6 +11,7 @@ use super::{Editor, error_messages, stop_correction_worker};
 pub(super) struct ModelSetup {
     destination: PathBuf,
     engine_program: PathBuf,
+    mode: EngineMode,
     phase: Option<Phase>,
 }
 
@@ -25,7 +26,7 @@ enum Phase {
         reply: PreparationReply,
     },
     DownloadFailed,
-    EngineFailed,
+    EngineFailed(Option<CorrectionWorker>),
 }
 
 impl ModelSetup {
@@ -33,6 +34,7 @@ impl ModelSetup {
         editor: &Editor,
         destination: PathBuf,
         engine_program: PathBuf,
+        mode: EngineMode,
         localizer: &Localizer,
     ) -> Self {
         editor.set_model_setup_required(true);
@@ -40,6 +42,7 @@ impl ModelSetup {
         Self {
             destination,
             engine_program,
+            mode,
             phase: Some(Phase::Waiting),
         }
     }
@@ -51,7 +54,7 @@ impl ModelSetup {
         prompt: &'static str,
         localizer: &Localizer,
     ) {
-        self.phase = Some(match self.phase {
+        self.phase = Some(match self.phase.take() {
             Some(Phase::Waiting | Phase::DownloadFailed) => {
                 editor.set_download_progress(0.0);
                 set_stage(editor, "model-download-preparing", false, localizer);
@@ -66,15 +69,22 @@ impl ModelSetup {
                     Err(error) => download_failed(editor, error, localizer),
                 }
             }
-            Some(Phase::EngineFailed) => Self::start_engine(
+            Some(Phase::EngineFailed(Some(worker))) => {
+                Self::prepare_engine(editor, worker, localizer)
+            }
+            Some(Phase::EngineFailed(None)) => Self::start_engine(
                 editor,
                 self.destination.clone(),
                 self.engine_program.clone(),
+                self.mode,
                 timeouts,
                 prompt,
                 localizer,
             ),
-            _ => return,
+            phase => {
+                self.phase = phase;
+                return;
+            }
         });
     }
 
@@ -115,6 +125,7 @@ impl ModelSetup {
                         editor,
                         path,
                         self.engine_program.clone(),
+                        self.mode,
                         timeouts,
                         prompt,
                         localizer,
@@ -125,10 +136,11 @@ impl ModelSetup {
             Phase::Engine { worker, reply } => match reply.poll() {
                 None => Phase::Engine { worker, reply },
                 Some(Ok(())) => return Some(worker),
-                Some(Err(error)) => {
-                    stop_correction_worker(worker);
-                    engine_failed(editor, error_messages::preparation_error(error, localizer))
-                }
+                Some(Err(error)) => engine_failed(
+                    editor,
+                    error_messages::preparation_error(error, localizer),
+                    Some(worker),
+                ),
             },
             phase => phase,
         });
@@ -139,25 +151,35 @@ impl ModelSetup {
         editor: &Editor,
         path: PathBuf,
         engine_program: PathBuf,
+        mode: EngineMode,
         timeouts: EngineTimeouts,
         prompt: &'static str,
         localizer: &Localizer,
     ) -> Phase {
-        set_stage(editor, "model-engine-starting", false, localizer);
-        let worker = match CorrectionWorker::start(path, engine_program, timeouts, prompt) {
+        let worker = match CorrectionWorker::start(path, engine_program, timeouts, prompt, mode) {
             Ok(worker) => worker,
             Err(error) => {
                 return engine_failed(
                     editor,
                     error_messages::worker_start_error(&error, localizer),
+                    None,
                 );
             }
         };
+        Self::prepare_engine(editor, worker, localizer)
+    }
+
+    fn prepare_engine(editor: &Editor, worker: CorrectionWorker, localizer: &Localizer) -> Phase {
+        set_stage(editor, "model-engine-starting", false, localizer);
         match PreparationReply::request(&worker.requests) {
             Ok(reply) => Phase::Engine { worker, reply },
             Err(error) => {
                 stop_correction_worker(worker);
-                engine_failed(editor, error_messages::preparation_error(error, localizer))
+                engine_failed(
+                    editor,
+                    error_messages::preparation_error(error, localizer),
+                    None,
+                )
             }
         }
     }
@@ -165,7 +187,9 @@ impl ModelSetup {
     pub(super) fn shutdown(self) {
         match self.phase {
             Some(Phase::Download { task, .. }) => task.cancel(),
-            Some(Phase::Engine { worker, .. }) => stop_correction_worker(worker),
+            Some(Phase::Engine { worker, .. } | Phase::EngineFailed(Some(worker))) => {
+                stop_correction_worker(worker)
+            }
             _ => (),
         }
     }
@@ -183,9 +207,9 @@ fn download_failed(editor: &Editor, error: DownloadError, localizer: &Localizer)
     Phase::DownloadFailed
 }
 
-fn engine_failed(editor: &Editor, error: String) -> Phase {
+fn engine_failed(editor: &Editor, error: String, worker: Option<CorrectionWorker>) -> Phase {
     show_failure(editor, error);
-    Phase::EngineFailed
+    Phase::EngineFailed(worker)
 }
 
 fn show_failure(editor: &Editor, error: String) {

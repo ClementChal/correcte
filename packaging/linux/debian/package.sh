@@ -31,7 +31,7 @@ mkdir "$package/DEBIAN"
 printf 'Source: correcte\n\nPackage: correcte\nArchitecture: amd64\n' > debian/control
 : > debian/shlibs.local
 set -- "$package/usr/bin/correcte" "$package$engine_path"
-for library in "$engine_dir"/lib*.so*; do
+for library in "$engine_dir"/lib*.so* "$engine_dir"/backends/lib*.so*; do
     [ -L "$library" ] && continue
     set -- "$@" "$library"
     soname=$(readelf -d "$library" | sed -n 's/.*(SONAME).*\[\([^]]*\)\].*/\1/p')

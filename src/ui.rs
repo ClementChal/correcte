@@ -194,6 +194,7 @@ fn start_runtime(
     localizer: &Localizer,
 ) -> Result<Runtime, String> {
     let config = config?;
+    let mode = config.engine_mode();
     let engine_program = paths
         .engine_program
         .map_err(|error| error_messages::worker_start_error(&error, localizer))?;
@@ -212,12 +213,13 @@ fn start_runtime(
                 editor,
                 path,
                 engine_program,
+                mode,
                 localizer,
             )));
         }
         path
     };
-    CorrectionWorker::start(path, engine_program, timeouts, prompt)
+    CorrectionWorker::start(path, engine_program, timeouts, prompt, mode)
         .map(Runtime::Ready)
         .map_err(|error| error_messages::worker_start_error(&error, localizer))
 }

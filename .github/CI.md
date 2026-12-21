@@ -26,7 +26,7 @@ Windows also tests GUI version capture and Inno compiler selection.
 ## 2. Build packages
 
 Both package jobs wait for both native test jobs. The application is compiled in
-release mode only here, together with the CPU engine pinned in
+release mode only here, together with the CPU/Vulkan engine pinned in
 [engine-revision.txt](../packaging/engine-revision.txt).
 
 - `debian-build`: compile, stage files, create the `.deb`, and upload `debian-package`.
