@@ -12,6 +12,41 @@ use crate::correction::{CorrectionErrorCategory as Category, protocol::decode_co
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 
+#[test]
+fn transport_errors_preserve_io_kind_and_keep_diagnostics_private() {
+    let error = super::transport_error(std::io::Error::new(
+        std::io::ErrorKind::ConnectionReset,
+        "confidential diagnostic",
+    ));
+    assert!(matches!(&error, CorrectionError::TransportIo(cause)
+        if cause.kind() == std::io::ErrorKind::ConnectionReset));
+    assert_eq!(error.to_string(), "communication kind=ConnectionReset");
+}
+
+#[test]
+fn closed_connection_is_reported_as_a_disconnect_while_server_process_is_alive() {
+    with_listener(
+        |listener, _| {
+            let stream = accept(&listener);
+            read_request(&stream);
+        },
+        |connection| {
+            let error = connection
+                .exchange(
+                    process::id(),
+                    CHAT_ENDPOINT,
+                    TIMEOUT,
+                    Some("{}".to_owned()),
+                    &mut || Ok(()),
+                )
+                .err()
+                .expect("a closed connection must fail");
+            assert!(matches!(error, CorrectionError::TransportIo(cause)
+                if matches!(cause.kind(), std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset)));
+        },
+    );
+}
+
 fn with_listener(
     serve: impl FnOnce(std::net::TcpListener, &str) + Send,
     run: impl FnOnce(&Connection),

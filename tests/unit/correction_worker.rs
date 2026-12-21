@@ -169,6 +169,8 @@ fn cancellation_and_configuration_errors_do_not_trigger_fallback() {
     for error in [
         CorrectionError::InvalidModelPath,
         CorrectionError::StartServer(std::io::ErrorKind::PermissionDenied.into()),
+        CorrectionError::TransportIo(std::io::ErrorKind::PermissionDenied.into()),
+        CorrectionError::TransportIo(std::io::ErrorKind::InvalidData.into()),
     ] {
         let mut error = Some(error);
         let result = super::prepare_engine(
@@ -185,6 +187,15 @@ fn cancellation_and_configuration_errors_do_not_trigger_fallback() {
 
 #[test]
 fn inference_crash_is_not_replayed_and_next_correction_uses_cpu() {
+    assert_inference_failure_switches_to_cpu("exit_on_correction");
+}
+
+#[test]
+fn lost_connection_while_engine_is_alive_switches_next_correction_to_cpu() {
+    assert_inference_failure_switches_to_cpu("disconnect_on_correction");
+}
+
+fn assert_inference_failure_switches_to_cpu(behavior: &str) {
     use crate::session::Session;
 
     let (requests, queued) = mpsc::channel();
@@ -207,7 +218,7 @@ fn inference_crash_is_not_replayed_and_next_correction_uses_cpu() {
             modes.push(mode);
             Ok(fake_engine(
                 if mode == EngineMode::Auto {
-                    "exit_on_correction"
+                    behavior
                 } else {
                     "ready"
                 },
@@ -262,6 +273,12 @@ fn respond(mut stream: impl Read + Write, behavior: &str, key: Option<&str>) {
     } else {
         if behavior == "exit_on_correction" {
             std::process::exit(1);
+        }
+        if behavior == "disconnect_on_correction" {
+            drop(reader);
+            drop(stream);
+            std::thread::sleep(Duration::from_secs(30));
+            return;
         }
         (
             "200 OK",

@@ -171,14 +171,23 @@ fn run(
 }
 
 fn use_cpu_after_failure(mode: &mut EngineMode, error: &CorrectionError) -> bool {
-    if *mode == EngineMode::Auto
-        && matches!(
-            error,
-            CorrectionError::ServerExited(_)
-                | CorrectionError::StartupTimeout
-                | CorrectionError::RequestTimeout
-        )
-    {
+    // A disconnected socket can become observable before the engine's exit status.
+    let should_use_cpu = match error {
+        CorrectionError::ServerExited(_)
+        | CorrectionError::StartupTimeout
+        | CorrectionError::RequestTimeout
+        | CorrectionError::EndpointUnavailable => true,
+        CorrectionError::TransportIo(error) => matches!(
+            error.kind(),
+            io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::BrokenPipe
+                | io::ErrorKind::NotConnected
+                | io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    };
+    if *mode == EngineMode::Auto && should_use_cpu {
         *mode = EngineMode::Cpu;
         log::warn!("engine_fallback mode=Cpu error={error}");
         true

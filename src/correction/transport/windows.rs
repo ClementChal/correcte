@@ -297,7 +297,23 @@ fn authentication_error() -> CorrectionError {
 }
 
 fn transport_error(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> CorrectionError {
-    CorrectionError::TransportIo(io::Error::other(error))
+    let error = error.into();
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error.as_ref());
+    let mut kind = io::ErrorKind::Other;
+    while let Some(current) = cause {
+        if let Some(io) = current.downcast_ref::<io::Error>() {
+            kind = io.kind();
+            break;
+        }
+        if let Some(hyper) = current.downcast_ref::<hyper::Error>()
+            && (hyper.is_closed() || hyper.is_incomplete_message())
+        {
+            kind = io::ErrorKind::UnexpectedEof;
+            break;
+        }
+        cause = current.source();
+    }
+    CorrectionError::TransportIo(io::Error::new(kind, error))
 }
 
 fn listener_owner(port: u16) -> io::Result<Option<u32>> {
