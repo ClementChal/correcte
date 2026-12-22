@@ -1,10 +1,11 @@
 use std::{
     io::{BufRead, BufReader, ErrorKind, Read, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
+    os::{
+        fd::OwnedFd,
+        unix::net::{UnixListener, UnixStream},
     },
     path::Path,
+    process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
@@ -213,34 +214,36 @@ fn cancellation_closes_an_active_request() {
 
 #[test]
 fn preparation_timeout_reaps_the_running_server_and_removes_its_socket_directory() {
-    let directory = tempfile::tempdir().unwrap();
-    let engine = directory.path().join("engine");
-    let model = directory.path().join("model.gguf");
-    std::fs::write(&model, "").unwrap();
-    std::fs::write(
-        &engine,
-        r#"#!/bin/sh
-printf '%s' "$$" > ./pid
-while [ "$1" != --host ]; do shift; done
-printf '%s' "$2" > ./socket
-exec sleep 30
-"#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let mut server = None;
+    let connection = Connection::new().unwrap();
+    let socket_directory = connection.directory.path().to_path_buf();
+    let (pid_reader, pid_writer) = UnixStream::pair().unwrap();
+    pid_reader
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", r#"printf '%s\n' "$$"; exec /usr/bin/sleep 30"#])
+        .stdout(Stdio::from(OwnedFd::from(pid_writer)));
+    let mut server = Some(LlamaServer::spawn(&mut command, connection).unwrap());
+    drop(command);
+    let mut pid = String::new();
+    BufReader::new(pid_reader).read_line(&mut pid).unwrap();
+    let process = Path::new("/proc").join(pid.trim().parse::<u32>().unwrap().to_string());
+    assert!(process.is_dir());
     let result = prepare_server(
         &mut server,
-        &mut || LlamaServer::start(&model, &engine, crate::correction::EngineMode::Cpu),
+        &mut || panic!("expected the running test engine to be reused"),
         Duration::from_millis(500),
         &AtomicBool::new(false),
     );
-    assert!(matches!(result, Err(CorrectionError::StartupTimeout)));
+    let error = result.err().expect("expected startup to time out");
+    assert!(
+        matches!(error, CorrectionError::StartupTimeout),
+        "{error:?}"
+    );
     assert!(server.is_none());
-    let pid = std::fs::read_to_string(directory.path().join("pid")).unwrap();
-    let socket = std::fs::read_to_string(directory.path().join("socket")).unwrap();
-    assert!(!Path::new(&format!("/proc/{pid}")).exists());
-    assert!(!Path::new(&socket).parent().unwrap().exists());
+    assert!(!process.exists());
+    assert!(!socket_directory.exists());
 }
 
 #[test]
