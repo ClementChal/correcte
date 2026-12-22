@@ -9,8 +9,9 @@
     <div class="relative min-h-0 flex-1">
       <textarea id="draft" class="textarea textarea-ghost h-full w-full resize-none rounded-none border-0 px-3 py-1 text-base leading-6 outline-none!"
         spellcheck="false" autocorrect="off" autocomplete="off" data-placeholder="text-to-correct" data-aria-label="text-to-correct"></textarea>
-      <div id="correction-ghost" class="pointer-events-none absolute inset-0 grid place-items-center" hidden aria-hidden="true">
-        <span class="ghost size-18" data-float></span>
+      <div id="correction-skeleton" class="pointer-events-none absolute inset-0 overflow-hidden" hidden aria-hidden="true">
+        <div id="draft-measurement" class="invisible absolute top-0 left-0"></div>
+        <div id="correction-lines"></div>
       </div>
     </div>
     <div class="flex min-h-9 items-center justify-between gap-2 border-t border-base-300 px-3">

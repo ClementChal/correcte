@@ -35,6 +35,14 @@
   background: var(--correcte-ghost) center / contain no-repeat;
 }
 
+#draft[readonly] {
+  color: transparent;
+}
+
+:root:not([data-animate]) #correction-skeleton .skeleton {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   [data-animate] .ghost[data-float] {
     animation: ghost-float 1.6s ease-in-out infinite;
