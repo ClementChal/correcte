@@ -1,6 +1,6 @@
 # Correcte on Windows
 
-Correcte targets Windows 11 x64. Download and run **Correcte-Setup-VERSION-x86_64.exe** from GitHub Releases. Setup installs for the current Windows user in **%LOCALAPPDATA%\Programs\Correcte** and adds a Start menu shortcut. The desktop shortcut is optional. Windows may show a SmartScreen warning because the Setup and app are unsigned.
+Correcte targets Windows 11 x64 and uses the system Microsoft Edge WebView2 Runtime. Download and run **Correcte-Setup-VERSION-x86_64.exe** from GitHub Releases. Setup installs for the current Windows user in **%LOCALAPPDATA%\Programs\Correcte** and adds a Start menu shortcut. The desktop shortcut is optional. Windows may show a SmartScreen warning because the Setup and app are unsigned.
 
 Open Correcte from Start. On first launch, Correcte downloads and verifies its 2.1 GB model. After that, correction runs offline. To assign a keyboard shortcut, right-click the Correcte shortcut, open **Properties**, then set **Shortcut key**. If Correcte is open, launching the shortcut reuses the active window and reads the clipboard again.
 
@@ -18,7 +18,7 @@ Install the LunarG Vulkan SDK 1.4.313.2 for compilation and make its `Bin` avail
 
 The bundle keeps `ggml-vulkan.dll` under `backends/` and includes it in the relative DLL inventory. Correcte loads it explicitly in automatic mode. CPU mode never loads that module. The Vulkan loader (`vulkan-1.dll`) and hardware driver come from the user's GPU driver installation; missing them leaves CPU correction available. No SDK is required on the user's machine. `engine_mode = "cpu"` in `config.toml` forces CPU for troubleshooting.
 
-Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, Git, Rustup, PowerShell 7.4 or newer, CMake and Ninja. Use an x64 Developer PowerShell from the repository root. The root toolchain file pins the Rust compiler. The Windows build clears the previous CMake output and builds baseline x64 and CPU-specific backend DLLs. The Rust executable uses a static runtime; the engine DLLs share the dynamic MSVC runtime because they exchange CRT file streams. Staging recursively collects the required x64 runtime DLLs from Visual Studio's `VCToolsRedistDir`, includes them in the bundle inventory and checks the engine's UTF-8 manifest. No separately installed VC redistributable is required. App-local runtime updates require rebuilding and redistributing Correcte.
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, Git, Rustup, PowerShell 7.4 or newer, Node.js 24, CMake and Ninja. Use an x64 Developer PowerShell from the repository root. The root toolchain file pins the Rust compiler. The Windows build clears the previous CMake output and builds baseline x64 and CPU-specific backend DLLs. The Rust executable uses a static runtime; the engine DLLs share the dynamic MSVC runtime because they exchange CRT file streams. Staging recursively collects the required x64 runtime DLLs from Visual Studio's `VCToolsRedistDir`, includes them in the bundle inventory and checks the engine's UTF-8 manifest. No separately installed VC redistributable is required. App-local runtime updates require rebuilding and redistributing Correcte.
 
 ```powershell
 ./packaging/windows/enter-msvc.ps1
@@ -37,6 +37,13 @@ To package a staged bundle on any Windows build machine, install the pinned Inno
 ```powershell
 ./packaging/windows/package-inno.ps1 -BundleDirectory target/dist/windows-x86_64/bundle -OutputDirectory dist
 ```
+
+The build script installs the locked frontend dependencies with Node.js 24
+and builds `ui/dist` before Cargo embeds it. For a development build, run
+`npm.cmd ci --prefix ui` and `npm.cmd run build --prefix ui` before running
+Cargo. A debug executable looks for `llama-server.exe` beside itself, then
+falls back to `PATH` if that file is absent. Keep the engine libraries with
+the engine executable.
 
 The same bundle can be used to rebuild Setup without Cargo, CMake, or llama.cpp source. GitHub Actions downloads Inno Setup upstream and checks the published installer hash. Qualify the result on a fresh Windows 11 profile before release. See the [Windows and Debian validation guide](VALIDATION.md) in the repository.
 

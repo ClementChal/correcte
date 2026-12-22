@@ -1,0 +1,38 @@
+.app-icon,
+.close-icon,
+.copy-icon,
+.copy-check-icon,
+.correct-icon {
+  display: inline-block;
+  background-color: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.app-icon { --icon: url("../../assets/correcte-logo-original.svg"); }
+.close-icon { --icon: url("../../assets/close.svg"); }
+.copy-icon { --icon: url("../../assets/copy.svg"); }
+.copy-check-icon { --icon: url("../../assets/check.svg"); }
+.correct-icon { --icon: url("../../assets/correct.svg"); }
+
+#resize-handles [data-direction] { position: fixed; z-index: var(--resize-layer); }
+[data-direction="North"], [data-direction="South"] {
+  inset-inline: var(--resize-corner);
+  height: var(--resize-border);
+}
+[data-direction="East"], [data-direction="West"] {
+  inset-block: var(--resize-corner);
+  width: var(--resize-border);
+}
+[data-direction="North"] { top: 0; cursor: n-resize; }
+[data-direction="East"] { right: 0; cursor: e-resize; }
+[data-direction="South"] { bottom: 0; cursor: s-resize; }
+[data-direction="West"] { left: 0; cursor: w-resize; }
+[data-direction$="East"]:not([data-direction="East"]),
+[data-direction$="West"]:not([data-direction="West"]) {
+  width: var(--resize-corner);
+  height: var(--resize-corner);
+}
+[data-direction="NorthEast"] { top: 0; right: 0; cursor: ne-resize; }
+[data-direction="SouthEast"] { bottom: 0; right: 0; cursor: se-resize; }
+[data-direction="SouthWest"] { bottom: 0; left: 0; cursor: sw-resize; }
+[data-direction="NorthWest"] { top: 0; left: 0; cursor: nw-resize; }

@@ -1,5 +1,3 @@
-![Correcte logo](ui/assets/ghost-spectral.svg#gh-dark-mode-only)
-
 # Correcte
 
 **Correcte is a desktop spelling and grammar checker powered by local AI.** Copy a draft from any app, open Correcte with a keyboard shortcut, review the spelling, grammar, and punctuation fixes, then paste the result back where you were writing.
@@ -10,7 +8,9 @@
 
 | Graphite | Light |
 | --- | --- |
-| ![Correcte in Graphite with a French draft and a word count](assets/correcte-editor.png) | ![Correcte in the light theme with a draft and the Correct button](assets/correcte-editor-light.png) |
+| ![Correcte in Graphite with a French draft and a word count](assets/correcte-editor.png) | ![Correcte in the light theme with the same draft](assets/correcte-editor-light.png) |
+
+Frontend previews with sample text.
 
 ## Install
 
@@ -18,7 +18,7 @@ Correcte targets **Debian 13 amd64** with GNOME on X11 and **Windows 11 x64**. B
 
 ### Debian
 
-Download the `.deb` and install it with `sudo apt install ./correcte_0.1.0-1_amd64.deb` from the download directory, using the downloaded filename. Launch `/usr/bin/correcte`. See the [Debian build guide](packaging/README.md#build-the-debian-package) to build the package yourself.
+Download the `.deb` and install it from the download directory with `sudo apt install ./correcte_VERSION-1_amd64.deb`, substituting the downloaded filename. Launch `/usr/bin/correcte`. See the [Debian build guide](packaging/README.md#build-the-debian-package) to build the package yourself.
 
 ### Windows
 
@@ -40,7 +40,7 @@ On first launch, Correcte downloads and verifies its default Qwen 2.5 3B model (
 | Ctrl+Z | Undo the last correction when available |
 | Ctrl+W or Escape | Close Correcte |
 
-Enter inserts a line break and Ctrl+C copies the current selection.
+Enter inserts a line break and Ctrl+C copies the current selection. While a correction runs, placeholders follow the visible lines of the draft. The **Copy** button shows a checkmark after a successful copy.
 
 ## Configure
 
@@ -70,16 +70,30 @@ Keep `theme`, `language`, `model_path`, and `engine_mode` above `[shortcuts]`. U
 
 ## Build and troubleshoot
 
-The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and automatic releases. For a development build on Debian, install Rustup and the following dependencies, then run these commands from the repository root.
+The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and automatic releases. For a development build on Debian, install Rustup, Node.js 24 and the following dependencies, then run these commands from the repository root.
 
 ```sh
-sudo apt install build-essential pkg-config libfontconfig-dev ca-certificates curl
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev ca-certificates curl
+npm ci --prefix ui
+npm run build --prefix ui
 cargo build --locked
 cargo test --locked
 ./target/debug/correcte
 ```
 
-For local correction with a development build, put a `llama-server` executable with Unix socket support on your `PATH`.
+Tauri hosts the Vite frontend in WebKitGTK on Debian and WebView2 on Windows. The frontend uses TypeScript, Tailwind CSS and daisyUI. Component markup and behavior live in [`ui/src/components/`](ui/src/components/). The [theme directory](ui/src/theme/) contains the Graphite and Light palettes, shared design tokens, and typography. Source Sans 3 and Fraunces are bundled from [the font assets](ui/assets/fonts/) with their licenses. Rebuild the frontend before rebuilding Rust, which embeds the frontend assets in the desktop executable.
+
+On Debian, put a `llama-server` executable with Unix socket support on your `PATH`, or point the build at an existing engine. From the repository root, after staging a Debian build, run:
+
+```sh
+CORRECTE_PACKAGED_LLAMA_SERVER="$PWD/target/dist/linux-x86_64/stage/usr/lib/correcte/llama-server" \
+  cargo run --locked
+```
+
+Correcte starts the engine itself. Use the absolute path when running a staged
+engine, so Correcte can find the accompanying Vulkan backend. Cargo reads
+`CORRECTE_PACKAGED_LLAMA_SERVER` at compile time. If you keep it in `.env`,
+export it in your shell before running Cargo.
 
 Correcte reads an optional `.env` from the directory it launches in. Exported variables take precedence, and missing or invalid values use the defaults below. Restart Correcte after making changes.
 
@@ -94,6 +108,8 @@ Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and po
 Correcte preloads the engine after the first window display. Startup gets 15 seconds per attempt by default. If automatic startup exits or times out, Correcte retries once on CPU with a fresh 15-second budget, then keeps CPU for the session. Opening Correcte again retries automatic placement when `engine_mode` is `auto`. No GPU is a normal CPU startup, not a failure. A crash during correction reports the error without replaying the request; the next correction uses CPU. The 120-second request timeout is separate.
 
 On Linux, logs are stored in `$XDG_STATE_HOME/correcte/logs/`, usually `~/.local/state/correcte/logs/`. On Windows, logs are in `%LOCALAPPDATA%\Correcte\logs`. Correcte keeps the current log and one archive, rotating at around 1 MiB. Logs record timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded. Correcte can still run when the log directory is unavailable or another instance owns the log.
+
+See the [Rust and Tauri follow-up tasks](docs/tauri-follow-ups.md) for planned desktop maintenance.
 
 ## Roadmap
 

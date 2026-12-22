@@ -13,7 +13,7 @@ use std::{env, path::Path, time::Instant};
 
 use i18n::{Language, Localizer};
 
-fn main() -> Result<(), slint::PlatformError> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
         println!("correcte {}", env!("CARGO_PKG_VERSION"));
         return Ok(());

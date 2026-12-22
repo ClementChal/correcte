@@ -1,10 +1,6 @@
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    sync::mpsc::{Sender, TryRecvError},
-};
+use std::sync::mpsc::TryRecvError;
 
-use slint::{CloseRequestResponse, ComponentHandle, Keys};
+use serde::Deserialize;
 
 use crate::{
     correction::{CorrectionError, CorrectionWorker, WorkerRequest},
@@ -12,249 +8,170 @@ use crate::{
     session::{Completion, RequestId, Session},
 };
 
-use super::{
-    Editor, EditorMenuLabels, clipboard::Clipboard, error_messages, shortcuts::ShortcutBindings,
-};
+use super::{Runtime, clipboard::Clipboard, error_messages, view::EditorView};
 
-pub(super) fn set_window_labels(
-    editor: &Editor,
-    localizer: &Localizer,
-    shortcuts: ShortcutBindings,
-) {
-    let text = |message| localizer.text(message).into();
-    let shortcut_help =
-        |message, shortcut: &Keys| localizer.with_arg(message, "shortcut", shortcut).into();
-    editor.set_retry_model_label(text("model-setup-retry"));
-    editor.set_model_setup_title(text("model-setup-title"));
-    editor.set_model_setup_description(text("model-setup-description"));
-    editor.set_model_progress_label(text("model-progress-label"));
-    editor.set_editor_label(text("text-to-correct"));
-    editor.set_editor_menu_labels(EditorMenuLabels {
-        undo: text("editor-menu-undo"),
-        redo: text("editor-menu-redo"),
-        cut: text("editor-menu-cut"),
-        copy: text("editor-menu-copy"),
-        paste: text("editor-menu-paste"),
-        select_all: text("editor-menu-select-all"),
-    });
-    editor.set_correct_label(text("correct-action"));
-    editor.set_correcting_label(text("correcting-action"));
-    editor.set_correct_help(shortcut_help("correct-button", &shortcuts.correct));
-    editor.set_copy_label(text("copy-all-action"));
-    editor.set_copy_help(shortcut_help("copy-button", &shortcuts.copy_all));
-    editor.set_undo_label(text("undo-correction-action"));
-    editor.set_undo_help(text("undo-correction-help"));
-    editor.set_close_label(text("close-action"));
-    editor.set_close_help(shortcut_help("close-help", &shortcuts.close));
-    editor.set_correct_shortcut(shortcuts.correct);
-    editor.set_copy_all_shortcut(shortcuts.copy_all);
-    editor.set_close_shortcut(shortcuts.close);
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub(super) enum Action {
+    Edit { text: String },
+    Correct,
+    Copy,
+    Undo,
+    Retry,
 }
 
-pub(super) fn load_clipboard(
-    editor: &Editor,
-    session: &RefCell<Session>,
-    clipboard: &RefCell<Clipboard>,
-    localizer: &Localizer,
-) {
-    let (text, status) = match clipboard.borrow_mut().read_text() {
-        Ok(Some(text)) if !text.is_empty() => (text, None),
-        Ok(_) => (String::new(), Some("clipboard-empty")),
-        Err(_) => {
-            log::warn!("clipboard_read_failed");
-            (String::new(), Some("clipboard-read-failed"))
-        }
-    };
-    let mut session = session.borrow_mut();
-    session.open(text);
-    render_session(editor, &session, localizer);
-    editor.set_correcting(false);
-    editor.set_status(
-        status
-            .map(|message| localizer.text(message).into())
-            .unwrap_or_default(),
-    );
+#[derive(Default)]
+pub(super) struct Editor {
+    session: Session,
+    clipboard: Clipboard,
+    copy_succeeded: bool,
+    pub(super) status: String,
+    pub(super) revision: u32,
+    pub(super) activation: u32,
 }
 
-fn render_session(editor: &Editor, session: &Session, localizer: &Localizer) {
-    if editor.get_editor_text().as_str() != session.text() {
-        editor.set_editor_text(session.text().into());
+impl Editor {
+    pub(super) fn open_clipboard(&mut self, localizer: &Localizer) {
+        let (text, message) = match self.read_clipboard() {
+            Ok(Some(text)) if !text.is_empty() => (text, None),
+            Ok(_) => (String::new(), Some("clipboard-empty")),
+            Err(_) => {
+                log::warn!("clipboard_read_failed");
+                (String::new(), Some("clipboard-read-failed"))
+            }
+        };
+        self.session.open(text);
+        self.copy_succeeded = false;
+        self.activation += 1;
+        self.revision += 1;
+        self.status = message.map_or_else(String::new, |key| localizer.text(key));
     }
-    editor.set_can_correct(session.can_start_correction());
-    editor.set_can_undo(session.can_undo_correction());
-    editor.set_word_count(localizer.word_count(session.word_count()).into());
-}
 
-pub(super) fn connect_editing(
-    editor: &Editor,
-    session: &Rc<RefCell<Session>>,
-    localizer: &Rc<Localizer>,
-) {
-    let edit_session = Rc::clone(session);
-    let editor_ref = editor.as_weak();
-    let edit_localizer = Rc::clone(localizer);
-    editor.on_edit_text(move |text| {
-        if let Some(editor) = editor_ref.upgrade() {
-            let mut session = edit_session.borrow_mut();
-            session.edit(text.into());
-            render_session(&editor, &session, &edit_localizer);
-            editor.set_status("".into());
+    pub(super) fn read_clipboard(&mut self) -> Result<Option<String>, arboard::Error> {
+        self.clipboard.read_text()
+    }
+
+    pub(super) fn write_clipboard(&mut self, text: &str) -> Result<(), arboard::Error> {
+        self.clipboard.write_text(text)
+    }
+
+    pub(super) fn close(&mut self) {
+        self.session.close();
+        self.clipboard = Clipboard::default();
+    }
+
+    pub(super) fn text(&self) -> &str {
+        self.session.text()
+    }
+
+    pub(super) fn view(&self, localizer: &Localizer) -> EditorView {
+        let correcting = self.session.active_request().is_some();
+        EditorView {
+            status: self.status.clone(),
+            word_count: localizer.word_count(self.session.word_count()),
+            can_correct: self.session.can_start_correction(),
+            can_undo: self.session.can_undo_correction(),
+            can_copy: !correcting && !self.text().is_empty(),
+            copy_succeeded: self.copy_succeeded,
+            correcting,
         }
-    });
+    }
 
-    let session = Rc::clone(session);
-    let editor_ref = editor.as_weak();
-    let localizer = Rc::clone(localizer);
-    editor.on_undo_correction(move || {
-        if let Some(editor) = editor_ref.upgrade() {
-            let mut session = session.borrow_mut();
-            if session.undo_correction() {
-                render_session(&editor, &session, &localizer);
-                editor.set_status("".into());
-                editor.invoke_focus_editor();
-            }
+    pub(super) fn apply(
+        &mut self,
+        action: Action,
+        runtime: &Runtime,
+        localizer: &Localizer,
+    ) -> bool {
+        if self.session.active_request().is_some() {
+            return false;
         }
-    });
-}
-
-pub(super) fn connect_correction(
-    editor: &Editor,
-    session: &Rc<RefCell<Session>>,
-    requests: Result<Sender<WorkerRequest>, String>,
-    localizer: &Rc<Localizer>,
-) {
-    let session = Rc::clone(session);
-    let editor_ref = editor.as_weak();
-    let localizer = Rc::clone(localizer);
-    editor.on_correct_text(move || {
-        let Some(editor) = editor_ref.upgrade() else {
-            return;
-        };
-        let requests = match &requests {
-            Ok(requests) => requests,
-            Err(status) => {
-                editor.set_status(status.as_str().into());
-                return;
+        self.copy_succeeded = false;
+        match action {
+            Action::Edit { text } => {
+                self.session.edit(text);
+                self.status.clear();
             }
-        };
-        let Some(correction) = session.borrow_mut().start_correction() else {
-            return;
-        };
+            Action::Correct => match runtime {
+                Runtime::Ready(worker) => {
+                    let Some(correction) = self.session.start_correction() else {
+                        return false;
+                    };
+                    let id = correction.id;
+                    self.status = localizer.text("correction-in-progress");
+                    if worker
+                        .requests
+                        .send(WorkerRequest::Correct(correction))
+                        .is_err()
+                    {
+                        self.finish_correction(id, Err(CorrectionError::WorkerStopped), localizer);
+                    }
+                    self.revision += 1;
+                    return true;
+                }
+                Runtime::Unavailable(error) => self.status.clone_from(error),
+                Runtime::Setup(_) => (),
+            },
+            Action::Copy if !self.text().is_empty() => {
+                self.copy_succeeded = self.clipboard.write_text(self.session.text()).is_ok();
+                let message = if self.copy_succeeded {
+                    "clipboard-copied"
+                } else {
+                    log::warn!("clipboard_write_failed");
+                    "clipboard-write-failed"
+                };
+                self.status = localizer.text(message);
+            }
+            Action::Undo if self.session.undo_correction() => {
+                self.status.clear();
+                self.revision += 1;
+                return true;
+            }
+            _ => (),
+        }
+        false
+    }
 
-        editor.set_can_correct(false);
-        editor.set_correcting(true);
-        editor.set_status(localizer.text("correction-in-progress").into());
-        let id = correction.id;
-        if requests.send(WorkerRequest::Correct(correction)).is_err() {
-            finish_correction(
-                &editor,
-                &session,
-                id,
+    pub(super) fn poll_correction(
+        &mut self,
+        worker: &CorrectionWorker,
+        localizer: &Localizer,
+    ) -> Option<bool> {
+        let (id, result) = match worker.replies.try_recv() {
+            Ok(reply) => reply,
+            Err(TryRecvError::Disconnected) => (
+                self.session.active_request()?,
                 Err(CorrectionError::WorkerStopped),
-                &localizer,
-            );
-        }
-    });
-}
-
-pub(super) fn poll_correction(
-    editor: &Editor,
-    session: &RefCell<Session>,
-    worker: &CorrectionWorker,
-    localizer: &Localizer,
-) {
-    let (id, result) = match worker.replies.try_recv() {
-        Ok(reply) => reply,
-        Err(TryRecvError::Disconnected) => {
-            let Some(id) = session.borrow().active_request() else {
-                return;
-            };
-            (id, Err(CorrectionError::WorkerStopped))
-        }
-        Err(TryRecvError::Empty) => return,
-    };
-    finish_correction(editor, session, id, result, localizer);
-}
-
-fn finish_correction(
-    editor: &Editor,
-    session: &RefCell<Session>,
-    id: RequestId,
-    result: Result<String, CorrectionError>,
-    localizer: &Localizer,
-) {
-    if matches!(result, Err(CorrectionError::WorkerStopped)) {
-        log::error!("correction_failed request_id={id:?} error=worker_stopped");
+            ),
+            Err(TryRecvError::Empty) => return None,
+        };
+        self.finish_correction(id, result, localizer)
     }
-    let mut session = session.borrow_mut();
-    let error = result
-        .as_ref()
-        .err()
-        .map(|error| error_messages::correction_error(error, localizer));
-    match session.complete_correction(id, result.map_err(|_| ())) {
-        Some(Completion::Corrected) => {
-            editor.set_status(localizer.text("correction-completed").into());
+
+    fn finish_correction(
+        &mut self,
+        id: RequestId,
+        result: Result<String, CorrectionError>,
+        localizer: &Localizer,
+    ) -> Option<bool> {
+        if matches!(result, Err(CorrectionError::WorkerStopped)) {
+            log::error!("correction_failed request_id={id:?} error=worker_stopped");
         }
-        Some(Completion::Failed) => {
-            editor.set_status(
-                error
-                    .unwrap_or_else(|| localizer.text("correction-failed"))
-                    .into(),
-            );
+        let replaced = result.as_ref().is_ok_and(|text| text != self.text());
+        let error = result
+            .as_ref()
+            .err()
+            .map(|error| error_messages::correction_error(error, localizer));
+        self.status = match self
+            .session
+            .complete_correction(id, result.map_err(|_| ()))?
+        {
+            Completion::Corrected => localizer.text("correction-completed"),
+            Completion::Failed => error.unwrap_or_else(|| localizer.text("correction-failed")),
+        };
+        if replaced {
+            self.revision += 1;
         }
-        None => return,
+        Some(replaced)
     }
-    render_session(editor, &session, localizer);
-    editor.set_correcting(false);
-    editor.invoke_focus_editor();
-}
-
-pub(super) fn connect_copy(
-    editor: &Editor,
-    session: &Rc<RefCell<Session>>,
-    clipboard: Rc<RefCell<Clipboard>>,
-    localizer: &Rc<Localizer>,
-) {
-    let session = Rc::clone(session);
-    let editor_ref = editor.as_weak();
-    let localizer = Rc::clone(localizer);
-    editor.on_copy_text(move || {
-        if let Some(editor) = editor_ref.upgrade() {
-            let status = if clipboard
-                .borrow_mut()
-                .write_text(session.borrow().text())
-                .is_ok()
-            {
-                "clipboard-copied"
-            } else {
-                log::warn!("clipboard_write_failed");
-                "clipboard-write-failed"
-            };
-            editor.set_status(localizer.text(status).into());
-        }
-    });
-}
-
-pub(super) fn connect_close(
-    editor: &Editor,
-    session: &Rc<RefCell<Session>>,
-    localizer: &Rc<Localizer>,
-) {
-    let window_session = Rc::clone(session);
-    editor.window().on_close_requested(move || {
-        window_session.borrow_mut().close();
-        CloseRequestResponse::HideWindow
-    });
-
-    let session = Rc::clone(session);
-    let editor_ref = editor.as_weak();
-    let localizer = Rc::clone(localizer);
-    editor.on_close_editor(move || {
-        if let Some(editor) = editor_ref.upgrade() {
-            match editor.hide() {
-                Ok(()) => session.borrow_mut().close(),
-                Err(_) => editor.set_status(localizer.text("window-close-failed").into()),
-            }
-        }
-    });
 }

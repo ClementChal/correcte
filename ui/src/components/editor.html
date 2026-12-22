@@ -1,0 +1,31 @@
+<section id="editor-view" class="flex min-h-0 flex-1 flex-col gap-4 p-4 max-compact:gap-3 max-compact:p-3" hidden>
+  <div id="editor-panel" class="flex min-h-0 flex-1 flex-col rounded-box border border-editor-border bg-base-200 focus-within:border-primary focus-within:ring-(length:--focus-outline-width) focus-within:ring-selection">
+    <div class="flex shrink-0 justify-end pt-1 pr-1">
+      <button id="copy" type="button" class="btn btn-ghost btn-square muted-action size-7"
+        data-aria-label="copy-all-action" data-title="copy-button">
+        <span class="copy-icon size-control-icon" aria-hidden="true"></span>
+        <span class="copy-check-icon size-control-icon" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div class="relative min-h-0 flex-1">
+      <textarea id="draft" class="textarea textarea-ghost block h-full min-h-0 w-full resize-none rounded-none border-0 bg-transparent! px-3 pt-0 pb-3 text-base leading-draft outline-none!"
+        spellcheck="false" autocorrect="off" autocomplete="off" data-placeholder="text-to-correct" data-aria-label="text-to-correct" aria-describedby="editor-status"></textarea>
+      <div id="correction-skeleton" class="pointer-events-none absolute inset-0 overflow-hidden" hidden aria-hidden="true">
+        <div id="draft-measurement" class="invisible absolute top-0 left-0"></div>
+        <div id="correction-lines"></div>
+      </div>
+    </div>
+    <div class="flex min-h-8 shrink-0 items-center justify-between gap-2 px-4 pt-1 pb-2">
+      <p id="word-count" class="text-count text-muted"></p>
+      <button id="undo" type="button" class="btn btn-ghost btn-xs muted-action" data-label="undo-correction-action"
+        data-title="undo-correction-help" hidden></button>
+    </div>
+  </div>
+  <footer class="flex min-h-10 shrink-0 items-center gap-4 max-compact:gap-3">
+    <p id="editor-status" class="min-w-0 flex-1 text-sm leading-tight wrap-break-word text-muted" role="status"></p>
+    <button id="correct" type="button" class="btn btn-primary primary-action min-w-action-width max-compact:min-w-action-width-compact" data-title="correct-button">
+      <span class="correct-icon size-control-icon" aria-hidden="true"></span>
+      <span id="correct-label" data-label="correct-action"></span>
+    </button>
+  </footer>
+</section>

@@ -1,4 +1,4 @@
-use slint::Keys;
+use serde::Serialize;
 
 use crate::config::ShortcutConfig;
 
@@ -6,11 +6,12 @@ const DEFAULT_CORRECT_SHORTCUT: &str = "Control+Return";
 const DEFAULT_COPY_ALL_SHORTCUT: &str = "Control+Shift+C";
 const DEFAULT_CLOSE_SHORTCUT: &str = "Control+W";
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct ShortcutBindings {
-    pub(super) correct: Keys,
-    pub(super) copy_all: Keys,
-    pub(super) close: Keys,
+    pub(super) correct: String,
+    pub(super) copy_all: String,
+    pub(super) close: String,
 }
 
 impl Default for ShortcutBindings {
@@ -49,7 +50,7 @@ impl ShortcutBindings {
     }
 }
 
-fn parse_shortcut(value: &str) -> Option<Keys> {
+fn parse_shortcut(value: &str) -> Option<String> {
     let parts: Vec<_> = value.split('+').map(str::trim).collect();
     let (&key, modifiers) = parts.split_last()?;
     let control = modifiers.contains(&"Control");
@@ -61,13 +62,13 @@ fn parse_shortcut(value: &str) -> Option<Keys> {
     let is_function_key = key
         .strip_prefix('F')
         .and_then(|number| number.parse::<u8>().ok())
-        .is_some_and(|number| (1..=12).contains(&number));
+        .is_some_and(|number| (1..=12).contains(&number) && key == format!("F{number}"));
     let is_letter = matches!(key.as_bytes(), [letter] if letter.is_ascii_alphabetic());
     if !is_function_key && !(control && (is_letter || key == "Return")) {
         return None;
     }
 
-    // TextEdit consumes these chords before the enclosing FocusScope sees them.
+    // Preserve native text editing shortcuts.
     let editor_shortcut = match (control, shift) {
         (true, false) => matches!(
             key.to_ascii_uppercase().as_str(),
@@ -79,7 +80,19 @@ fn parse_shortcut(value: &str) -> Option<Keys> {
     if editor_shortcut {
         return None;
     }
-    Keys::from_parts(parts).ok()
+    let mut shortcut = String::new();
+    if control {
+        shortcut.push_str("Control+");
+    }
+    if shift {
+        shortcut.push_str("Shift+");
+    }
+    if is_letter {
+        shortcut.push_str(&key.to_ascii_uppercase());
+    } else {
+        shortcut.push_str(key);
+    }
+    Some(shortcut)
 }
 
 #[cfg(test)]

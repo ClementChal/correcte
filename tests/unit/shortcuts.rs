@@ -13,10 +13,7 @@ fn shortcut_overrides_keep_the_other_defaults() {
 
     assert_eq!(customized.correct, defaults.correct);
     assert_eq!(customized.close, defaults.close);
-    assert_eq!(
-        customized.copy_all,
-        slint::Keys::from_parts(["Control", "Shift", "Y"]).expect("valid shortcut")
-    );
+    assert_eq!(customized.copy_all, "Control+Shift+Y");
 }
 
 #[test]
@@ -37,4 +34,16 @@ fn rejects_conflicting_shortcuts_and_preserves_builtin_editing_keys() {
             "{settings}"
         );
     }
+}
+
+#[test]
+fn detects_conflicts_with_different_modifier_order_and_letter_case() {
+    let config = toml::from_str::<Config>(
+        "[shortcuts]\ncorrect = 'Shift+Control+c'\ncopy_all = 'Control+Shift+C'",
+    )
+    .expect("valid TOML");
+    assert_eq!(
+        ShortcutBindings::from_config(&config.shortcuts).unwrap_err(),
+        "[shortcuts]"
+    );
 }

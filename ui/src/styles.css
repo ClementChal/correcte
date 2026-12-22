@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@import "./theme/graphite.css";
+@import "./theme/light.css";
+@import "./theme/typography.css";
+@import "./theme/tokens.css";
+@import "./components/window.css";
+@import "./components/editor.css";
+
+@plugin "daisyui" {
+  themes: false;
+  exclude: rootcolor, rootscrollgutter, rootscrolllock;
+  logs: false;
+}
+
+@utility primary-action {
+  @apply h-10 text-base hover:bg-primary-hover;
+}
+
+@utility muted-action {
+  @apply text-muted hover:bg-control-hover hover:text-base-content;
+}
+
+@layer base {
+  [hidden] {
+    display: none !important;
+  }
+
+  :focus-visible {
+    outline: var(--focus-outline-width) solid var(--color-primary);
+    outline-offset: var(--focus-outline-offset);
+  }
+}

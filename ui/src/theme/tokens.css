@@ -1,0 +1,42 @@
+@theme {
+  --breakpoint-compact: 30rem;
+  --radius-window: 0.75rem;
+  --spacing-control-icon: 1.125rem;
+  --spacing-action-width: 8.25rem;
+  --spacing-action-width-compact: 7.25rem;
+  --spacing-setup-measure: 38ch;
+  --text-count: 0.8125rem;
+  --text-setup-title-compact: 1.375rem;
+  --tracking-wordmark: -0.045em;
+  --leading-draft: 1.65;
+}
+
+@theme inline {
+  --color-muted: var(--correcte-muted);
+  --color-editor-border: var(--correcte-editor-border);
+  --color-control-hover: var(--correcte-hover);
+  --color-primary-hover: var(--correcte-primary-hover);
+  --color-selection: var(--correcte-selection);
+}
+
+:root {
+  --radius-selector: 0.25rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+
+  --focus-outline-width: 2px;
+  --focus-outline-offset: 2px;
+  --resize-border: 6px;
+  --resize-corner: 10px;
+  --resize-layer: 10;
+  --editor-menu-layer: 20;
+  --setup-logo-opacity: 0.8;
+  --copy-animation-duration: 200ms;
+  --copy-animation-start-scale: 0.85;
+  --copy-confirmation-ms: 2200;
+}

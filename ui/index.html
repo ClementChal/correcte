@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Correcte</title>
+  </head>
+  <body>
+    <div class="flex h-dvh flex-col overflow-hidden rounded-window bg-base-100 text-base-content">
+      <header id="titlebar" class="flex shrink-0 items-center gap-2 border-b border-base-300 px-4 py-3 select-none max-compact:px-3 max-compact:py-2">
+        <span class="app-icon size-10 shrink-0 text-primary" aria-hidden="true"></span>
+        <span class="font-display text-2xl leading-none font-semibold tracking-wordmark text-primary">correcte</span>
+        <button id="close" type="button" class="btn btn-ghost btn-square muted-action ms-auto size-8"
+          data-aria-label="close-action" data-title="close-help">
+          <span class="close-icon size-control-icon" aria-hidden="true"></span>
+        </button>
+      </header>
+      <main id="workspace" class="flex min-h-0 flex-1 flex-col"></main>
+    </div>
+    <div id="resize-handles" aria-hidden="true"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

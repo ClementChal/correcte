@@ -1,0 +1,31 @@
+{
+  "productName": "Correcte",
+  "identifier": "fr.correcte.desktop",
+  "build": {
+    "frontendDist": "ui/dist"
+  },
+  "app": {
+    "windows": [{
+      "label": "editor",
+      "title": "Correcte",
+      "width": 600,
+      "height": 440,
+      "minWidth": 360,
+      "minHeight": 320,
+      "visible": false,
+      "decorations": false,
+      "transparent": true,
+      "shadow": false,
+      "dragDropEnabled": false,
+      "browserAcceleratorKeys": false,
+      "devtools": false
+    }],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["ui/assets/icon.png", "ui/assets/icon.ico"]
+  }
+}

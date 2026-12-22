@@ -2,6 +2,9 @@
 target/
 /dist/
 /debug/
+/gen/
+/ui/dist/
+/ui/node_modules/
 *.rs.bk
 *.pdb
 rustc-ice-*.txt
@@ -12,4 +15,5 @@ rustc-ice-*.txt
 /.codegraph/
 /.archify/
 /.superpowers/
-/docs/
+/docs/*
+!/docs/tauri-follow-ups.md

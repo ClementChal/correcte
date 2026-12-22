@@ -10,6 +10,25 @@ printf '#!/bin/sh\ntouch "%s/wrong-engine"\nexit 86\n' "$work" > "$work/bin/llam
 chmod 755 "$work/bin/llama-server"
 export PATH="$work/bin:$PATH"
 
+expect_clipboard() {
+    for attempt in $(seq 1 25); do
+        result=$(xclip -selection clipboard -o)
+        [ "$result" = "$1" ] && return 0
+        sleep 0.2
+    done
+    printf 'Expected clipboard "%s", got "%s".\n' "$1" "$result" >&2
+    return 1
+}
+
+expect_editor_focus() {
+    for attempt in $(seq 1 50); do
+        [ "$(xdotool getactivewindow 2>/dev/null || true)" = "$window" ] && return 0
+        sleep 0.1
+    done
+    printf 'Correcte did not focus window %s.\n' "$window" >&2
+    return 1
+}
+
 openbox > "$work/openbox.log" 2>&1 &
 wm_pid=$!
 for attempt in $(seq 1 50); do
@@ -22,7 +41,7 @@ correcte > "$work/correcte.log" 2>&1 &
 app_pid=$!
 window=$(timeout 10 xdotool search --sync --onlyvisible --name '^Correcte$' | head -1)
 test -n "$window"
-timeout 5 xdotool windowactivate --sync "$window"
+expect_editor_focus
 
 for attempt in $(seq 1 100); do
     engine_pid=$(pgrep -P "$app_pid" -x llama-server || true)
@@ -47,13 +66,21 @@ done
 cat "$work/correcte.log"
 grep correction_completed "$XDG_STATE_HOME"/correcte/logs/*
 xdotool key --clearmodifiers ctrl+shift+c
-for attempt in $(seq 1 25); do
-    result=$(xclip -selection clipboard -o)
-    [ "$result" = 'She has a dog.' ] && break
-    sleep 0.2
-done
-test "$result" = 'She has a dog.'
-printf 'Offline correction: %s\n' "$result"
+expect_clipboard 'She has a dog.'
+printf 'Offline correction: %s\n' 'She has a dog.'
+
+xdotool key --clearmodifiers ctrl+z ctrl+shift+c
+expect_clipboard 'She have a dog.'
+xdotool windowminimize --sync "$window"
+printf 'Clipboard after reopening' | xclip -silent -selection clipboard
+correcte
+expect_editor_focus
+xdotool key --clearmodifiers ctrl+End
+xdotool type '!'
+xdotool key --clearmodifiers ctrl+shift+c
+expect_clipboard 'Clipboard after reopening!'
+test "$(pgrep -P "$app_pid" -x llama-server)" = "$engine_pid"
+
 xdotool key --clearmodifiers alt+F4
 wait "$app_pid"
 if kill -0 "$engine_pid" 2>/dev/null; then exit 1; fi
