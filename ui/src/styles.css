@@ -1,0 +1,46 @@
+@import "tailwindcss";
+@import "./theme/graphite.css";
+@import "./theme/light.css";
+@import "./theme/typography.css";
+@import "./components/window.css";
+
+@plugin "daisyui" {
+  themes: false;
+  exclude: rootscrollgutter, rootscrolllock;
+  logs: false;
+}
+
+@theme inline {
+  --color-muted: var(--correcte-muted);
+  --color-editor-border: var(--correcte-editor-border);
+}
+
+@layer base {
+  [hidden] {
+    display: none !important;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  textarea::selection {
+    background: color-mix(in srgb, var(--color-primary) 27%, transparent);
+    color: var(--color-base-content);
+  }
+}
+
+.ghost {
+  background: var(--correcte-ghost) center / contain no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-animate] .ghost[data-float] {
+    animation: ghost-float 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes ghost-float {
+  50% { transform: translateY(-4px); }
+}

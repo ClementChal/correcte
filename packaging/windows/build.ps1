@@ -14,6 +14,9 @@ if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
     throw 'Run this script in an x64 Developer PowerShell for Visual Studio.'
 }
 
+npm.cmd ci --prefix "$project/ui"
+npm.cmd run build --prefix "$project/ui"
+
 $build = "$project/target/dist/windows-x86_64/llama"
 if (Test-Path -LiteralPath $build) { Remove-Item -LiteralPath $build -Recurse -Force }
 $cmakeFlags = @(

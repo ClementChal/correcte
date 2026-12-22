@@ -1,0 +1,18 @@
+<section id="setup-view" class="flex min-h-0 flex-1 flex-col overflow-auto px-6 py-4" aria-labelledby="setup-title" tabindex="-1" hidden>
+  <div class="m-auto flex w-full max-w-sm flex-col gap-3">
+    <div class="space-y-2 text-center">
+      <span id="setup-ghost" class="ghost mx-auto block size-12" aria-hidden="true"></span>
+      <h1 id="setup-title" class="font-display text-2xl" data-label="model-setup-title"></h1>
+      <p class="leading-tight text-muted" data-label="model-setup-description"></p>
+    </div>
+    <div id="model-progress" class="space-y-1" hidden>
+      <div class="flex justify-between gap-2 text-sm font-semibold">
+        <label id="progress-label" for="progress-bar" class="text-muted" data-label="model-progress-label"></label>
+        <span id="progress-percent" class="tabular-nums" aria-hidden="true"></span>
+      </div>
+      <progress id="progress-bar" class="progress progress-primary block h-2 w-full" max="1" value="0"></progress>
+    </div>
+    <p id="setup-status" class="text-sm leading-tight" role="status"></p>
+    <button id="retry" type="button" class="btn btn-primary btn-sm min-h-9 self-end text-base" data-label="model-setup-retry" hidden></button>
+  </div>
+</section>

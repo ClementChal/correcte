@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
+use fluent_bundle::{FluentArgs, FluentResource, concurrent::FluentBundle};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Language {
@@ -72,7 +72,7 @@ impl Localizer {
             .code()
             .parse()
             .expect("valid built-in language identifier");
-        let mut bundle = FluentBundle::new(vec![locale]);
+        let mut bundle = FluentBundle::new_concurrent(vec![locale]);
         let resource = FluentResource::try_new(language.catalog().to_owned())
             .expect("valid embedded Fluent catalog");
         bundle
@@ -83,6 +83,10 @@ impl Localizer {
 
     pub(crate) fn text(&self, id: &str) -> String {
         self.message(id, None)
+    }
+
+    pub(crate) fn language_code(&self) -> String {
+        self.bundle.locales[0].to_string()
     }
 
     pub(crate) fn with_arg(&self, id: &str, name: &str, value: impl Display) -> String {

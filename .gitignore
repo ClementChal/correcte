@@ -2,6 +2,9 @@
 target/
 /dist/
 /debug/
+/gen/
+/ui/dist/
+/ui/node_modules/
 *.rs.bk
 *.pdb
 rustc-ice-*.txt

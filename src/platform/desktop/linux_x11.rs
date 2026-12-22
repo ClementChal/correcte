@@ -1,4 +1,6 @@
-use super::{Error, HasWindowHandle, RawWindowHandle, Rectangle, Window, WinitWindowAccessor};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use super::{Error, Rectangle, WebviewWindow};
 
 use x11rb::{
     connection::Connection,
@@ -48,11 +50,10 @@ pub(super) fn fallback_screen_bounds() -> Option<Rectangle> {
     ))
 }
 
-pub(super) fn activate_window(window: &slint::Window) -> Result<(), Box<dyn Error>> {
-    let window = window
-        .with_winit_window(x11_window_id)
-        .flatten()
-        .ok_or("Fenêtre X11 indisponible.")?;
+pub(super) fn activate_window(window: &WebviewWindow) -> Result<(), Box<dyn Error>> {
+    let Some(window) = x11_window_id(window) else {
+        return window.set_focus().map_err(Into::into);
+    };
     let (connection, _) = x11rb::connect(None)?;
     let root = connection.get_geometry(window)?.reply()?.root;
     let atom = connection
@@ -72,7 +73,7 @@ pub(super) fn activate_window(window: &slint::Window) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-fn x11_window_id(window: &Window) -> Option<u32> {
+fn x11_window_id(window: &WebviewWindow) -> Option<u32> {
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
@@ -87,6 +88,9 @@ pub(crate) fn animations_enabled() -> bool {
         .is_ok_and(|output| output.status.success() && output.stdout == b"true\n")
 }
 
-pub(super) fn outer_size_on_monitor(window: &Window, _: Rectangle) -> super::PhysicalSize<u32> {
+pub(super) fn outer_size_on_monitor(
+    window: &WebviewWindow,
+    _: Rectangle,
+) -> tauri::Result<super::PhysicalSize<u32>> {
     window.outer_size()
 }

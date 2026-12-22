@@ -7,11 +7,11 @@ Find Windows instructions in the [Windows build guide](windows/README.md). Run t
 
 ## Build the Debian package
 
-Install Rustup for the compiler pinned in the root toolchain file, then install the native build and packaging tools.
+Install Rustup for the compiler pinned in the root toolchain file and Node.js 24, then install the native build and packaging tools.
 
 ```sh
 sudo apt update
-sudo apt install build-essential pkg-config libfontconfig-dev ca-certificates \
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev ca-certificates \
   curl cmake binutils dpkg-dev git libvulkan-dev glslc spirv-headers
 ```
 

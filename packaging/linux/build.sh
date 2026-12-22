@@ -22,6 +22,9 @@ if [ "$(git -C "$engine_source" rev-parse HEAD)" != "$engine_revision" ] ||
     exit 1
 fi
 
+npm ci --prefix ui
+npm run build --prefix ui
+
 engine_build="$project/target/dist/linux-x86_64/llama"
 cmake -S "$engine_source" -B "$engine_build" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \

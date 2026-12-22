@@ -1,5 +1,5 @@
 use super::{Rectangle, centered_position, monitor_with_most_overlap};
-use i_slint_backend_winit::winit::dpi::{PhysicalPosition, PhysicalSize};
+use tauri::{PhysicalPosition, PhysicalSize};
 
 #[test]
 fn selects_the_monitor_with_most_of_the_active_window() {

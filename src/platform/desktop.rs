@@ -1,12 +1,7 @@
 use std::error::Error;
 
-use i_slint_backend_winit::WinitWindowAccessor;
-use i_slint_backend_winit::winit::{
-    dpi::{PhysicalPosition, PhysicalSize},
-    monitor::MonitorHandle,
-    raw_window_handle::{HasWindowHandle, RawWindowHandle},
-    window::Window,
-};
+use tauri::{Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
+
 #[cfg(target_os = "linux")]
 mod linux_x11;
 #[cfg(target_os = "windows")]
@@ -20,7 +15,8 @@ use windows as native;
 pub(crate) use native::animations_enabled;
 use native::{active_window_bounds, fallback_screen_bounds};
 
-pub(crate) fn activate_window(window: &slint::Window) -> Result<(), Box<dyn Error>> {
+pub(crate) fn activate_window(window: &WebviewWindow) -> Result<(), Box<dyn Error>> {
+    window.unminimize()?;
     native::activate_window(window)
 }
 
@@ -38,10 +34,10 @@ impl Rectangle {
         }
     }
 
-    fn from_monitor(monitor: MonitorHandle) -> Self {
+    fn from_monitor(monitor: &Monitor) -> Self {
         Self {
-            origin: monitor.position(),
-            size: monitor.size(),
+            origin: *monitor.position(),
+            size: *monitor.size(),
         }
     }
 
@@ -78,28 +74,28 @@ impl InitialPlacement {
         }
     }
 
-    pub(crate) fn center_window(self, window: &Window) {
+    pub(crate) fn center_window(self, window: &WebviewWindow) {
+        let monitors = window.available_monitors().unwrap_or_default();
         let target = self
             .active_window
             .and_then(|active| {
-                monitor_with_most_overlap(
-                    active,
-                    window.available_monitors().map(Rectangle::from_monitor),
-                )
+                monitor_with_most_overlap(active, monitors.iter().map(Rectangle::from_monitor))
             })
             .or_else(|| {
                 window
                     .primary_monitor()
-                    .filter(|monitor| monitor.video_modes().next().is_some())
-                    .or_else(|| window.available_monitors().next())
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    .or_else(|| monitors.first())
                     .map(Rectangle::from_monitor)
             })
             .or_else(fallback_screen_bounds);
-        if let Some(target) = target {
-            window.set_outer_position(centered_position(
-                target,
-                native::outer_size_on_monitor(window, target),
-            ));
+        if let Some(target) = target
+            && let Ok(size) = native::outer_size_on_monitor(window, target)
+            && let Err(error) = window.set_position(centered_position(target, size))
+        {
+            log::warn!("window_placement_failed error={error}");
         }
     }
 }
