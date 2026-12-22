@@ -14,12 +14,7 @@
 .copy-check-icon { --icon: url("../../assets/check.svg"); }
 .correct-icon { --icon: url("../../assets/correct.svg"); }
 
-#resize-handles {
-  --resize-border: 6px;
-  --resize-corner: 10px;
-}
-
-[data-direction] { position: fixed; z-index: 10; }
+#resize-handles [data-direction] { position: fixed; z-index: var(--resize-layer); }
 [data-direction="North"], [data-direction="South"] {
   inset-inline: var(--resize-corner);
   height: var(--resize-border);

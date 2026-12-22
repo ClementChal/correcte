@@ -16,14 +16,32 @@ Start from a fresh Windows 11 x64 VM and sign in as a standard local user. Use a
 Optional scripted installer smoke from a clean standard profile with PowerShell 7 and a previously verified model copied into the VM. Leave the VM offline during this check. Use paths to the installer and extracted Windows bundle from the same run.
 
 ```powershell
-./packaging/tests/windows-smoke.ps1 -Installer ./Correcte-Setup-0.1.0-x86_64.exe -BundleDirectory ./bundle -ReportDirectory ./reports -Model C:/fixtures/model.gguf
+./packaging/tests/windows-smoke.ps1 -Installer ./Correcte-Setup-VERSION-x86_64.exe -BundleDirectory ./bundle -ReportDirectory ./reports -Model C:/fixtures/model.gguf -IsolateEngine
 ```
 
-The script uses a disposable Unicode installation directory and creates user-data witness files. It locks an obsolete bundle DLL to check that an update reports the cleanup failure, then unlocks it and verifies that a retry removes it and preserves a user-owned DLL. It copies the verified model to a Unicode path, tests HTTP 401 without a key and HTTP 400 with a key from a Unicode path, then runs the correction. Run it on a separate fresh profile or before the interactive steps, then reset the profile.
+Use the actual installer filename. The script uses a disposable Unicode
+installation directory and creates user-data witness files. It locks an
+obsolete bundle DLL to check that an update reports the cleanup failure,
+then verifies cleanup on retry. It copies the verified model to a Unicode
+path and runs the engine qualification. `-IsolateEngine` mirrors the
+tagged CI run and requires administrative privileges to manage the temporary
+firewall rule. Run it separately from the interactive standard-user checks.
 
 ## Debian 13 amd64 GNOME/X11
 
 Run the [installed package smoke and desktop checks](../README.md#check-the-desktop-workflow-in-a-vm). In addition, compare first-window focus, repeat activation, two-monitor placement, custom shortcuts, system theme, model error/retry, and engine cleanup during correction against the previous Debian build.
+
+## WebView checks on both platforms
+
+- On the installed WebKitGTK and WebView2 builds, verify both themes and the
+  transparent, rounded window corners. Drag the title bar and resize from
+  the edges and corners. Repeat at different scaling factors.
+- Correct a draft with wrapped lines and blank paragraphs. Check that the
+  skeleton follows visible lines during resizing and that animation follows
+  the system preference. Verify the draft returns after a correction error.
+- Open the text context menu with the pointer and with Shift+F10. Test
+  cutting, pasting, undoing, and closing the menu with Escape. Check focus,
+  the copy confirmation, and the status announcement.
 
 ## GPU selection and fallback
 
@@ -33,10 +51,15 @@ Confirm correction without a GPU or SDK, CPU mode without loading the Vulkan mod
 
 ## Release workflow checks
 
-Open a test PR and inspect both native CI jobs and the downloaded package artifacts. Run Packages manually with qualification enabled and inspect the real-model smoke reports. Use a test repository or a disposable main-history version/tag to check three release cases.
+Open a test PR and inspect both native CI jobs and the downloaded package
+artifacts. Run the clean Windows profile and Debian GNOME/X11 checks before
+pushing a production tag. Use a test repository for experiments with the
+[automatic release workflow](../../.github/CI.md).
 
-- A matching tag with green checks produces exactly one draft with both installers, SHA256SUMS, and build-info.txt. Rerunning the same tag updates only those draft assets.
-- Force a Windows smoke failure in the test branch. Verify the draft job is skipped and no draft exists for that tag.
-- In the test repository, rerun against an already published release. Confirm the draft job refuses changes and asset IDs and hashes remain unchanged.
-
-Publish the production draft only after the clean Windows profile and Debian GNOME/X11 checks pass. Avoid publishing while a run for the same tag is active.
+- A matching version tag on the history of `main` runs real-model
+  qualification on both platforms. With both packages qualified, the final
+  job publishes a release containing the two installers, `SHA256SUMS`,
+  and `build-info.txt`.
+- If either platform fails qualification, the release job is skipped.
+- Rerunning against an existing release fails without replacing published
+  assets. Keep existing tags immutable.

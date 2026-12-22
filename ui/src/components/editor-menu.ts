@@ -40,7 +40,8 @@ export function mountEditorMenu(
     event.preventDefault();
     event.stopPropagation();
     const bounds = input.getBoundingClientRect();
-    open(bounds.left + 12, bounds.top + 12);
+    const inset = parseFloat(getComputedStyle(input).paddingInlineStart);
+    open(bounds.left + inset, bounds.top + inset);
   });
 
   items.forEach((item) => item.addEventListener("click", async () => {

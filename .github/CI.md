@@ -18,15 +18,20 @@ and the release helper tests. For tags it also checks the tag format, version,
 identity with the checked commit, and membership in the history of `origin/main`.
 Errors stop the workflow before expensive builds.
 
-The `debian` and `windows` jobs then run in parallel: formatting, unit tests, and
-Clippy with warnings treated as errors. Linux uses Debian 13; Windows uses
-Windows Server 2022 and MSVC x64. Rust is pinned by `rust-toolchain.toml`.
-Windows also tests GUI version capture and Inno compiler selection.
+The `debian` and `windows` jobs run in parallel. Each uses Node.js 24 and
+`npm ci` with the frontend lockfile, then builds the frontend with its
+TypeScript checks before running Rust formatting, tests, and Clippy with
+warnings treated as errors. The Rust build needs `ui/dist` to embed the
+frontend. Linux uses Debian 13 and the WebKitGTK development libraries.
+Windows uses Windows Server 2022 and MSVC x64. The
+[`rust-toolchain.toml`](../rust-toolchain.toml) file pins Rust. Windows also tests
+GUI version capture and Inno compiler selection.
 
 ## 2. Build packages
 
-Both package jobs wait for both native test jobs. The application is compiled in
-release mode only here, together with the CPU/Vulkan engine pinned in
+Both package jobs wait for both native test jobs. The packaging scripts
+rebuild the frontend before compiling the application in release mode.
+They also build the CPU/Vulkan engine pinned in
 [engine-revision.txt](../packaging/engine-revision.txt).
 
 - `debian-build`: compile, stage files, create the `.deb`, and upload `debian-package`.
@@ -47,9 +52,10 @@ and their licenses does not require changing the workflow.
 On tags, installation tests also download the approximately 2.1 GB model from
 [model.env](../packaging/tests/model.env), verify its size and checksum, and run
 real offline inference. Linux checks engine and UI correction inside containers
-without networking. Windows checks Unicode paths, authentication, installed DLLs,
-and inference with outbound engine traffic blocked. Qualification failures prevent
-publication; these tests are not replaced by unit tests.
+without networking. Its Xvfb/Openbox smoke test checks correction, copy, undo,
+focus on reactivation, and engine shutdown on close. Windows checks Unicode
+paths, authentication, installed DLLs, and inference with outbound engine
+traffic blocked. Qualification failures prevent publication.
 
 Packages and reports appear under **Actions → CI → the run → Artifacts**:
 
@@ -105,6 +111,8 @@ From the repository root:
 
 ```bash
 ACTIONLINT=/path/to/actionlint bash packaging/tests/ci-preflight.sh
+npm ci --prefix ui
+npm run build --prefix ui
 cargo fmt --all -- --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings

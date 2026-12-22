@@ -1,6 +1,9 @@
 # Windows CI review — 2026-12-15
 
-Historical review of the previous CI. The current single-workflow design is documented in [CI and releases](../.github/CI.md).
+Historical review of the December 15 CI snapshot. The workflow names, draft
+publication, and remaining checks below describe that snapshot. For the
+current workflow, see [CI and releases](../.github/CI.md) and the
+[qualification checklist](windows/VALIDATION.md).
 
 ## Scope and evidence
 

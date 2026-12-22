@@ -1,0 +1,55 @@
+#draft {
+  caret-color: var(--color-primary);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--correcte-scrollbar) transparent;
+}
+
+#draft::selection {
+  background: var(--correcte-selection);
+  color: var(--color-base-content);
+}
+
+#draft[readonly] {
+  color: transparent;
+}
+
+#correction-skeleton {
+  --color-base-300: var(--correcte-skeleton);
+  --color-base-100: var(--color-base-200);
+  --radius-box: var(--radius-selector);
+}
+
+:root:not([data-animate]) #correction-skeleton .skeleton {
+  animation: none;
+}
+
+#correct:disabled {
+  color: var(--correcte-muted);
+  background-color: var(--correcte-hover);
+}
+
+#copy:not([data-copied]) .copy-check-icon,
+#copy[data-copied] .copy-icon {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-animate] #copy[data-copied] .copy-check-icon {
+    animation: copy-confirm var(--copy-animation-duration) ease-out;
+  }
+}
+
+@keyframes copy-confirm {
+  from {
+    opacity: 0;
+    transform: scale(var(--copy-animation-start-scale));
+  }
+}
+
+@media (forced-colors: active) {
+  #editor-panel:focus-within {
+    outline: var(--focus-outline-width) solid Highlight;
+    outline-offset: var(--focus-outline-offset);
+  }
+}

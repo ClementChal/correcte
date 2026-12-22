@@ -1,5 +1,10 @@
 # Windows port verification
 
+This file records past verification runs. For current Tauri build commands,
+release procedures, and desktop acceptance checks, see the
+[build guide](README.md), [CI and releases](../.github/CI.md), and the
+[qualification checklist](windows/VALIDATION.md).
+
 ## Single CI workflow — 2026-12-16
 
 The current flow replaces the three nested workflows and draft lifecycle with one
@@ -68,16 +73,17 @@ The Windows regressions have been cross-checked, not executed natively.
 - Windows engine outputs are rebuilt rather than accepted from a binary cache. This costs build time and avoids trusting unvalidated DLLs.
 - Installer cleanup retains a durable ownership journal until completion. Unknown user files and all external model/configuration data remain outside deletion scope.
 
-## Checks still required
+## Checks still required at the time of the Windows port
 
-Follow the [qualification checklist](windows/VALIDATION.md) before publishing. In particular:
+This list records what was pending after the initial port. Use the current
+[qualification checklist](windows/VALIDATION.md) before publishing.
 
 1. Run the native Windows CI tests, MSVC build, real Inno Setup compilation and installer smokes.
 2. Qualify Windows 11 with a standard clean user profile, without Rust, Visual Studio or a separately installed MSVC runtime.
 3. Check shortcut focus, minimized restoration, mixed DPI, themes, languages, IME and accessibility on a real Windows desktop.
 4. Check first download and retry, correction with the network disconnected, updates and uninstall with model/configuration preserved.
 5. Check Debian GNOME/X11 behavior and opening latency on the reference desktop. Xvfb/Openbox does not qualify GNOME-specific focus or performance.
-6. Exercise GitHub Actions with a PR and a test tag. Confirm failures block the draft, reruns update drafts only, and published assets remain unchanged.
+6. Exercise GitHub Actions with a PR and a test tag. The original port used draft releases. The [current workflow](../.github/CI.md#3-publish-a-release-from-a-new-tag) publishes after qualification and refuses to replace assets on an existing release.
 
 The installer is unsigned and automatic updates are outside this version's scope. No Arch, Wayland or macOS support is declared by this verification.
 

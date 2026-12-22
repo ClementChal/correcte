@@ -38,6 +38,13 @@ To package a staged bundle on any Windows build machine, install the pinned Inno
 ./packaging/windows/package-inno.ps1 -BundleDirectory target/dist/windows-x86_64/bundle -OutputDirectory dist
 ```
 
+The build script installs the locked frontend dependencies with Node.js 24
+and builds `ui/dist` before Cargo embeds it. For a development build, run
+`npm.cmd ci --prefix ui` and `npm.cmd run build --prefix ui` before running
+Cargo. A debug executable looks for `llama-server.exe` beside itself, then
+falls back to `PATH` if that file is absent. Keep the engine libraries with
+the engine executable.
+
 The same bundle can be used to rebuild Setup without Cargo, CMake, or llama.cpp source. GitHub Actions downloads Inno Setup upstream and checks the published installer hash. Qualify the result on a fresh Windows 11 profile before release. See the [Windows and Debian validation guide](VALIDATION.md) in the repository.
 
 CI passes the exact compiler path returned by the verified Inno installation. For a local build, use `-CompilerPath 'C:/path/to/ISCC.exe'` to select an installation explicitly. Without this option, the packager selects the first `ISCC.exe` in PATH, then checks the standard Inno Setup 6 location. An invalid explicit path causes an error instead of falling back to another compiler.

@@ -23,7 +23,9 @@ git -C ../llama.cpp checkout --detach "$(cat packaging/engine-revision.txt)"
 CMAKE_BUILD_PARALLEL_LEVEL=4 ./packaging/build-deb.sh ../llama.cpp
 ```
 
-The wrapper runs the same three steps as CI.
+The wrapper runs the same three steps as CI. The build script installs the
+locked frontend dependencies and builds `ui/dist` before compiling the Tauri
+executable.
 
 ```sh
 packaging/linux/build.sh ../llama.cpp
@@ -36,10 +38,12 @@ Staging puts the engine and its shared libraries under `/usr/lib/correcte/` and 
 The engine includes portable CPU variants and Vulkan. Staging installs `libggml-vulkan.so` into `backends/`; Correcte loads it explicitly only in automatic mode, so CPU fallback never initializes a GPU driver. Debian installs the Vulkan loader through the generated dependencies. The hardware driver comes from the user's system; no SDK is required at runtime. Third-party header notices are shipped from `packaging/licenses/`.
 
 ```sh
-package=target/debian/correcte_0.1.0-1_amd64.deb
+package=target/debian/correcte_VERSION-1_amd64.deb
 dpkg-deb --info "$package"
 dpkg-deb --contents "$package"
 ```
+
+Replace `VERSION` in the example with the Cargo version used for the build.
 
 The GGUF is downloaded and verified on first launch or read from the explicit `model_path` in the user's configuration. Corrections go to the bundled engine over a private Unix socket.
 
@@ -47,20 +51,27 @@ The GGUF is downloaded and verified on first launch or read from the explicit `m
 
 ### Rust tests
 
-`cargo test --locked` covers the app logic, including configuration, session transitions, and rejection of incomplete or corrupt model files. Use `cargo test --locked --offline` once Cargo has cached the dependencies.
+On a clean checkout, run `npm ci --prefix ui` and `npm run build --prefix ui`
+before the Rust tests. `cargo test --locked` covers the app logic, including
+configuration, session transitions, and rejection of incomplete or corrupt
+model files. Use `cargo test --locked --offline` once Cargo has cached the
+dependencies and `ui/dist` is available.
 
 ### Installed package smoke tests
 
 Run the smoke script with Docker and Python 3 on Linux. It installs the generated archive in a disposable Debian 13 amd64 image. With the optional GGUF argument, the script verifies the file against the pinned model and tests the installed engine over its Unix socket. It also launches Correcte in Xvfb, corrects the clipboard fixture and verifies engine cleanup. The containers run without network access after the image build.
 
 ```sh
-packaging/tests/debian-smoke.sh target/debian/correcte_0.1.0-1_amd64.deb \
+packaging/tests/debian-smoke.sh target/debian/correcte_VERSION-1_amd64.deb \
   /absolute/path/to/qwen2.5-3b-instruct-q4_k_m.gguf
 ```
 
 ## Check the desktop workflow in a VM
 
-Use a Debian 13 amd64 VM with GNOME on X11. Copy in the `.deb` and install it with `sudo apt install ./correcte_0.1.0-1_amd64.deb` from its directory. In GNOME Keyboard settings, bind a shortcut such as `Ctrl+Alt+K` to `/usr/bin/correcte`.
+Use a Debian 13 amd64 VM with GNOME on X11. Copy in the `.deb` and install it
+with `sudo apt install ./correcte_VERSION-1_amd64.deb` from its directory,
+using the actual filename. In GNOME Keyboard settings, bind a shortcut such
+as `Ctrl+Alt+K` to `/usr/bin/correcte`.
 
 1. Open Correcte with a fresh VM user profile and check that the model starts downloading automatically. The first download needs internet access and about 2.1 GB of storage. To test a failed transfer, disconnect the VM's network during the download, check the error, reconnect, and activate **Retry** in the same window. The Rust tests cover corrupt files separately.
 2. Quit Correcte and disconnect the VM's network. In a text editor, copy `She have a dog.`, open Correcte with the GNOME shortcut, correct with `Ctrl+Enter`, and copy with `Ctrl+Shift+C`. Close with `Ctrl+W` and paste in the original editor. Repeat using the window close button. Check that closing during model loading or a correction stops the engine.
@@ -70,6 +81,8 @@ Use a Debian 13 amd64 VM with GNOME on X11. Copy in the `.deb` and install it wi
 
 When finished, shut down the VM and discard its test profile and disk or snapshot. This also removes the model downloaded for that test.
 
+For frontend checks in the installed WebKitGTK window, also follow the
+[shared WebView checklist](windows/VALIDATION.md#webview-checks-on-both-platforms).
 
 ## Build packages on GitHub Actions
 

@@ -23,19 +23,11 @@
   --color-warning-content: #ffffff;
   --color-error: #8d3e39;
   --color-error-content: #ffffff;
-  --radius-selector: 0.25rem;
-  --radius-field: 0.5rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
   --correcte-muted: #606e68;
   --correcte-editor-border: #85958d;
   --correcte-hover: #dcebe5;
   --correcte-primary-hover: #24564f;
   --correcte-selection: #2e665f22;
-  --correcte-scrollbar: #85958d;
+  --correcte-scrollbar: var(--correcte-editor-border);
   --correcte-skeleton: #b9c9c1;
 }

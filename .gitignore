@@ -15,4 +15,5 @@ rustc-ice-*.txt
 /.codegraph/
 /.archify/
 /.superpowers/
-/docs/
+/docs/*
+!/docs/tauri-follow-ups.md
