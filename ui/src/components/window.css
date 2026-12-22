@@ -1,22 +1,18 @@
 .app-icon,
 .close-icon,
 .copy-icon,
+.copy-check-icon,
 .correct-icon {
   display: inline-block;
   background-color: currentColor;
   mask: var(--icon) center / contain no-repeat;
 }
 
-.app-icon { --icon: url("../../assets/correcte-logo.svg"); }
+.app-icon { --icon: url("../../assets/correcte-logo-original.svg"); }
 .close-icon { --icon: url("../../assets/close.svg"); }
 .copy-icon { --icon: url("../../assets/copy.svg"); }
+.copy-check-icon { --icon: url("../../assets/check.svg"); }
 .correct-icon { --icon: url("../../assets/correct.svg"); }
-
-.wordmark {
-  width: 7rem;
-  height: 1.0625rem;
-  background: var(--correcte-wordmark) left center / contain no-repeat;
-}
 
 #resize-handles {
   --resize-border: 6px;

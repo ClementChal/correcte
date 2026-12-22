@@ -3,7 +3,6 @@ import { element } from "../dom";
 
 export function mountModelSetup(retryDownload: () => void, language: string) {
   const view = element("setup-view");
-  const ghost = element("setup-ghost");
   const progress = element("model-progress");
   const progressBar = element<HTMLProgressElement>("progress-bar");
   const percent = element("progress-percent");
@@ -17,7 +16,6 @@ export function mountModelSetup(retryDownload: () => void, language: string) {
     view.hidden = !state;
     if (!state) return;
     progress.hidden = state.progress === null;
-    ghost.toggleAttribute("data-float", state.progress !== null);
     if (state.progress !== null) {
       progressBar.value = state.progress;
       percent.textContent = percentage.format(state.progress);

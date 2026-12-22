@@ -5,16 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Correcte</title>
   </head>
-  <body class="flex h-dvh flex-col overflow-hidden bg-base-200 text-base-content">
-    <header id="titlebar" class="flex h-12 shrink-0 items-center gap-2 border-b border-base-300 px-3 select-none">
-      <span class="app-icon size-8" aria-hidden="true"></span>
-      <span class="wordmark" role="img" aria-label="Correcte"></span>
-      <button id="close" type="button" class="btn btn-ghost btn-sm btn-square ms-auto hover:bg-error hover:text-error-content"
-        data-aria-label="close-action" data-title="close-help">
-        <span class="close-icon size-5" aria-hidden="true"></span>
-      </button>
-    </header>
-    <main id="workspace" class="flex min-h-0 flex-1 flex-col"></main>
+  <body>
+    <div class="flex h-dvh flex-col overflow-hidden rounded-xl bg-base-100 text-base-content">
+      <header id="titlebar" class="flex shrink-0 items-center gap-2 border-b border-base-300 px-4 py-3 select-none max-[480px]:px-3 max-[480px]:py-2">
+        <span class="app-icon size-10 shrink-0 text-primary" aria-hidden="true"></span>
+        <span class="font-display text-2xl leading-none font-semibold tracking-[-0.045em] text-primary">correcte</span>
+        <button id="close" type="button" class="btn btn-ghost btn-square size-8 ms-auto text-muted hover:bg-control-hover hover:text-base-content"
+          data-aria-label="close-action" data-title="close-help">
+          <span class="close-icon size-[18px]" aria-hidden="true"></span>
+        </button>
+      </header>
+      <main id="workspace" class="flex min-h-0 flex-1 flex-col"></main>
+    </div>
     <div id="resize-handles" aria-hidden="true"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

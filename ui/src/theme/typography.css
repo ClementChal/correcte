@@ -1,25 +1,25 @@
 @font-face {
-  font-family: "Ysabeau Office";
-  src: url("../../assets/fonts/YsabeauOffice-Regular.ttf") format("truetype");
+  font-family: "Source Sans 3";
+  src: url("../../assets/fonts/SourceSans3-Regular.ttf") format("truetype");
   font-weight: 400;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Ysabeau Office";
-  src: url("../../assets/fonts/YsabeauOffice-SemiBold.ttf") format("truetype");
+  font-family: "Source Sans 3";
+  src: url("../../assets/fonts/SourceSans3-Semibold.ttf") format("truetype");
   font-weight: 600;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Basteleur";
-  src: url("../../assets/fonts/Basteleur-Moonlight.ttf") format("truetype");
-  font-weight: 400;
+  font-family: "Fraunces";
+  src: url("../../assets/fonts/Fraunces-Variable.ttf") format("truetype");
+  font-weight: 100 900;
   font-display: swap;
 }
 
 @theme {
-  --font-sans: "Ysabeau Office", system-ui, sans-serif;
-  --font-display: "Basteleur", Georgia, serif;
+  --font-sans: "Source Sans 3", system-ui, sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
 }

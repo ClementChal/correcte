@@ -3,12 +3,12 @@
   default: true;
   prefersdark: true;
   color-scheme: dark;
-  --color-base-100: #1e2a24;
-  --color-base-200: #151d1a;
-  --color-base-300: #35473d;
-  --color-base-content: #edf3ea;
-  --color-primary: #c8e6af;
-  --color-primary-content: #17291e;
+  --color-base-100: #293332;
+  --color-base-200: #303b39;
+  --color-base-300: #42494b;
+  --color-base-content: #e0e4e3;
+  --color-primary: #a6d3c7;
+  --color-primary-content: #203e36;
   --color-secondary: #365349;
   --color-secondary-content: #edf3ea;
   --color-accent: #8dc6a3;
@@ -21,9 +21,9 @@
   --color-success-content: #17291e;
   --color-warning: #e7cc88;
   --color-warning-content: #33270f;
-  --color-error: #e7a8a3;
-  --color-error-content: #151d1a;
-  --radius-selector: 0.5rem;
+  --color-error: #f0b5b0;
+  --color-error-content: #412521;
+  --radius-selector: 0.25rem;
   --radius-field: 0.5rem;
   --radius-box: 0.5rem;
   --size-selector: 0.25rem;
@@ -31,8 +31,11 @@
   --border: 1px;
   --depth: 0;
   --noise: 0;
-  --correcte-muted: #b6c7ba;
-  --correcte-editor-border: #6f8977;
-  --correcte-wordmark: url("../../assets/correcte-wordmark-mist.svg");
-  --correcte-ghost: url("../../assets/ghost-spectral.svg");
+  --correcte-muted: #b0b9b5;
+  --correcte-editor-border: #6f7d79;
+  --correcte-hover: #3a4242;
+  --correcte-primary-hover: #c0e4d8;
+  --correcte-selection: #a6d3c733;
+  --correcte-scrollbar: #7b8b83;
+  --correcte-skeleton: #667570;
 }

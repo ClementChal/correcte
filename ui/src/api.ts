@@ -6,6 +6,7 @@ export interface EditorState {
   canCorrect: boolean;
   canUndo: boolean;
   canCopy: boolean;
+  copySucceeded: boolean;
   correcting: boolean;
 }
 

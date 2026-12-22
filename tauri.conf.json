@@ -8,16 +8,17 @@
     "windows": [{
       "label": "editor",
       "title": "Correcte",
-      "width": 560,
-      "height": 384,
+      "width": 600,
+      "height": 440,
       "minWidth": 360,
       "minHeight": 320,
       "visible": false,
       "decorations": false,
+      "transparent": true,
+      "shadow": false,
       "dragDropEnabled": false,
       "browserAcceleratorKeys": false,
-      "devtools": false,
-      "backgroundColor": "#151d1a"
+      "devtools": false
     }],
     "security": {
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost"

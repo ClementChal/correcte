@@ -6,13 +6,16 @@
 
 @plugin "daisyui" {
   themes: false;
-  exclude: rootscrollgutter, rootscrolllock;
+  exclude: rootcolor, rootscrollgutter, rootscrolllock;
   logs: false;
 }
 
 @theme inline {
   --color-muted: var(--correcte-muted);
   --color-editor-border: var(--correcte-editor-border);
+  --color-control-hover: var(--correcte-hover);
+  --color-primary-hover: var(--correcte-primary-hover);
+  --color-selection: var(--correcte-selection);
 }
 
 @layer base {
@@ -25,30 +28,51 @@
     outline-offset: 2px;
   }
 
-  textarea::selection {
-    background: color-mix(in srgb, var(--color-primary) 27%, transparent);
+  #draft::selection {
+    background: var(--correcte-selection);
     color: var(--color-base-content);
   }
 }
 
-.ghost {
-  background: var(--correcte-ghost) center / contain no-repeat;
+#draft {
+  caret-color: var(--color-primary);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--correcte-scrollbar) transparent;
 }
 
 #draft[readonly] {
   color: transparent;
 }
 
+#correction-skeleton {
+  --color-base-300: var(--correcte-skeleton);
+  --color-base-100: var(--color-base-200);
+  --radius-box: 0.25rem;
+}
+
 :root:not([data-animate]) #correction-skeleton .skeleton {
   animation: none;
 }
 
+#correct:disabled {
+  color: var(--correcte-muted);
+  background-color: var(--correcte-hover);
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  [data-animate] .ghost[data-float] {
-    animation: ghost-float 1.6s ease-in-out infinite;
+  [data-animate] #copy[data-copied] .copy-check-icon {
+    animation: copy-confirm 200ms ease-out;
   }
 }
 
-@keyframes ghost-float {
-  50% { transform: translateY(-4px); }
+@keyframes copy-confirm {
+  from { opacity: 0; transform: scale(0.85); }
+}
+
+@media (forced-colors: active) {
+  #editor-panel:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }

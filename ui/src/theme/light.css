@@ -3,12 +3,12 @@
   default: false;
   prefersdark: false;
   color-scheme: light;
-  --color-base-100: #ffffff;
-  --color-base-200: #f7f9f5;
-  --color-base-300: #d6dfd6;
-  --color-base-content: #1f2c27;
-  --color-primary: #355d48;
-  --color-primary-content: #f5f9ef;
+  --color-base-100: #edf4f1;
+  --color-base-200: #ffffff;
+  --color-base-300: #dce3df;
+  --color-base-content: #354641;
+  --color-primary: #2e665f;
+  --color-primary-content: #ffffff;
   --color-secondary: #e6ede7;
   --color-secondary-content: #1f2c27;
   --color-accent: #417455;
@@ -21,9 +21,9 @@
   --color-success-content: #ffffff;
   --color-warning: #765619;
   --color-warning-content: #ffffff;
-  --color-error: #9c3f38;
+  --color-error: #8d3e39;
   --color-error-content: #ffffff;
-  --radius-selector: 0.5rem;
+  --radius-selector: 0.25rem;
   --radius-field: 0.5rem;
   --radius-box: 0.5rem;
   --size-selector: 0.25rem;
@@ -31,8 +31,11 @@
   --border: 1px;
   --depth: 0;
   --noise: 0;
-  --correcte-muted: #52685b;
-  --correcte-editor-border: #778c7b;
-  --correcte-wordmark: url("../../assets/correcte-wordmark-ink.svg");
-  --correcte-ghost: url("../../assets/ghost-lichen.svg");
+  --correcte-muted: #606e68;
+  --correcte-editor-border: #85958d;
+  --correcte-hover: #dcebe5;
+  --correcte-primary-hover: #24564f;
+  --correcte-selection: #2e665f22;
+  --correcte-scrollbar: #85958d;
+  --correcte-skeleton: #b9c9c1;
 }

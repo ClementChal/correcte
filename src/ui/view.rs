@@ -22,6 +22,7 @@ pub(super) struct EditorView {
     pub(super) can_correct: bool,
     pub(super) can_undo: bool,
     pub(super) can_copy: bool,
+    pub(super) copy_succeeded: bool,
     pub(super) correcting: bool,
 }
 

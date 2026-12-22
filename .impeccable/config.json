@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "fraunces",
+        "createdAt": "2026-12-22T13:28:03.528Z",
+        "reason": "Les maquettes Open Design de Correcte V2 spécifient Fraunces pour le logotype dans assets/correcte-v2.css."
+      }
+    ]
+  }
+}

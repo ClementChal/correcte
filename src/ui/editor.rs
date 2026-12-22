@@ -24,6 +24,7 @@ pub(super) enum Action {
 pub(super) struct Editor {
     session: Session,
     clipboard: Clipboard,
+    copy_succeeded: bool,
     pub(super) status: String,
     pub(super) revision: u32,
     pub(super) activation: u32,
@@ -40,6 +41,7 @@ impl Editor {
             }
         };
         self.session.open(text);
+        self.copy_succeeded = false;
         self.activation += 1;
         self.revision += 1;
         self.status = message.map_or_else(String::new, |key| localizer.text(key));
@@ -70,6 +72,7 @@ impl Editor {
             can_correct: self.session.can_start_correction(),
             can_undo: self.session.can_undo_correction(),
             can_copy: !correcting && !self.text().is_empty(),
+            copy_succeeded: self.copy_succeeded,
             correcting,
         }
     }
@@ -83,6 +86,7 @@ impl Editor {
         if self.session.active_request().is_some() {
             return false;
         }
+        self.copy_succeeded = false;
         match action {
             Action::Edit { text } => {
                 self.session.edit(text);
@@ -109,7 +113,8 @@ impl Editor {
                 Runtime::Setup(_) => (),
             },
             Action::Copy if !self.text().is_empty() => {
-                let message = if self.clipboard.write_text(self.session.text()).is_ok() {
+                self.copy_succeeded = self.clipboard.write_text(self.session.text()).is_ok();
+                let message = if self.copy_succeeded {
                     "clipboard-copied"
                 } else {
                     log::warn!("clipboard_write_failed");

@@ -5,6 +5,8 @@ export function mountEditor(dispatch: (action: Action) => void, labels: Record<s
   const view = element("editor-view");
   const input = element<HTMLTextAreaElement>("draft");
   const copy = element<HTMLButtonElement>("copy");
+  const copyIcon = element("copy-icon");
+  const copyCheck = element("copy-check");
   const undo = element<HTMLButtonElement>("undo");
   const correct = element<HTMLButtonElement>("correct");
   const correctLabel = element("correct-label");
@@ -13,6 +15,13 @@ export function mountEditor(dispatch: (action: Action) => void, labels: Record<s
   const lines = element("correction-lines");
   const status = element("editor-status");
   const wordCount = element("word-count");
+  let copyConfirmation: number | undefined;
+
+  function showCopyConfirmation(copied: boolean) {
+    copy.toggleAttribute("data-copied", copied);
+    copyIcon.hidden = copied;
+    copyCheck.hidden = !copied;
+  }
 
   input.addEventListener("input", () => dispatch({ type: "edit", text: input.value }));
   copy.addEventListener("mousedown", (event) => {
@@ -88,6 +97,11 @@ export function mountEditor(dispatch: (action: Action) => void, labels: Record<s
     correct.disabled = !state.canCorrect;
     correctLabel.textContent = labels[state.correcting ? "correcting-action" : "correct-action"];
     copy.disabled = !state.canCopy;
+    window.clearTimeout(copyConfirmation);
+    showCopyConfirmation(visible && state.copySucceeded);
+    if (visible && state.copySucceeded) {
+      copyConfirmation = window.setTimeout(() => showCopyConfirmation(false), 2200);
+    }
     undo.hidden = !state.canUndo;
     if (status.textContent !== state.status) status.textContent = state.status;
     wordCount.textContent = state.wordCount;
