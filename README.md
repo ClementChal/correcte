@@ -76,7 +76,7 @@ On Debian, the cache lives in `$XDG_CACHE_HOME/correcte/`, usually `~/.cache/cor
 
 Correction remains available when the cache is missing, unusable, or unsupported. Correcte skips persistence for split GGUF models.
 
-Cache logs record stage starts and outcomes, elapsed time, and whether persistence is enabled for each engine launch. A cache-free retry includes the remaining preparation and startup time. The logs omit cache paths, prompts, and user text.
+Cache logs record stage starts and outcomes, elapsed time, and whether persistence is enabled for each engine launch. If the engine exits during startup with caching enabled or cache preparation leaves it unusable, Correcte retries once without persistence with a fresh startup budget. Persistence then stays disabled for the session. The logs record the retry budget and omit cache paths, prompts, and user text.
 
 ## Build and troubleshoot
 
@@ -115,7 +115,7 @@ CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=120
 
 Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and positive whole seconds for each timeout.
 
-Correcte preloads the engine after the first window display. Startup gets 15 seconds per attempt by default. If automatic startup exits or times out, Correcte retries once on CPU with a fresh 15-second budget, then keeps CPU for the session. Opening Correcte again retries automatic placement when `engine_mode` is `auto`. No GPU is a normal CPU startup, not a failure. A crash during correction reports the error without replaying the request; the next correction uses CPU. The 120-second request timeout is separate.
+Correcte preloads the engine after the first window display. Startup gets 15 seconds per attempt by default. If automatic startup still fails after any applicable cache retry, Correcte can retry on CPU with a fresh 15-second budget, then keeps CPU for the session. Opening Correcte again retries automatic placement when `engine_mode` is `auto`. No GPU is a normal CPU startup, not a failure. A crash during correction reports the error without replaying the request; the next correction uses CPU. The 120-second request timeout is separate.
 
 On Linux, logs are stored in `$XDG_STATE_HOME/correcte/logs/`, usually `~/.local/state/correcte/logs/`. On Windows, logs are in `%LOCALAPPDATA%\Correcte\logs`. Correcte keeps the current log and one archive, rotating at around 1 MiB. Logs record timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded. Correcte can still run when the log directory is unavailable or another instance owns the log.
 

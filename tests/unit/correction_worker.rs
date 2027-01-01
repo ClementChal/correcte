@@ -58,7 +58,7 @@ fn spawn_fake_engine(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if let Some((control, cache)) = cache_control {
+    let cache = cache_control.and_then(|(control, cache)| {
         command.env("CORRECTE_TEST_CACHE_CONTROL", control);
         if let Some(cache) = &cache {
             command.env(
@@ -66,10 +66,9 @@ fn spawn_fake_engine(
                 cache.staging_directory().join(SLOT_FILENAME),
             );
         }
-        LlamaServer::spawn_with_cache(&mut command, connection, cache).unwrap()
-    } else {
-        LlamaServer::spawn(&mut command, connection).unwrap()
-    }
+        cache
+    });
+    LlamaServer::spawn(&mut command, connection, cache).unwrap()
 }
 
 const CACHE_TEST_PROMPT: &str = "Correct the text.";
@@ -120,14 +119,13 @@ fn start_cache_worker_with(
                     )
                     .unwrap()
                 });
+                let auto_failure = mode == EngineMode::Auto
+                    && (control.join("fail-auto").exists()
+                        || !persistence && control.join("fail-auto-without-cache").exists());
+                let cache_failure = persistence && control.join("reject-cache").exists();
                 let mut server = spawn_fake_engine(
-                    if mode == EngineMode::Auto
-                        && (control.join("fail-auto").exists()
-                            || !persistence && control.join("fail-auto-without-cache").exists())
-                    {
+                    if auto_failure || cache_failure {
                         "exit"
-                    } else if persistence && control.join("reject-cache").exists() {
-                        "reject-cache"
                     } else {
                         "ready"
                     },
@@ -218,7 +216,15 @@ fn partial_restore_restarts_before_correction() {
     let control = directory.path();
     write_test_cache(control);
     std::fs::write(control.join("partial-restore"), "").unwrap();
-    let worker = start_cache_worker(control);
+    std::fs::write(control.join("slow-startup"), "").unwrap();
+    let worker = start_cache_worker_with(
+        control,
+        EngineMode::Cpu,
+        EngineTimeouts {
+            startup: Duration::from_secs(2),
+            request: TIMEOUT,
+        },
+    );
     worker.preload();
     wait_for(
         || !worker.is_preparing(),
@@ -299,7 +305,7 @@ fn shutdown_cancels_restore_without_relaunching() {
 }
 
 #[test]
-fn restore_timeout_can_recover_within_remaining_startup_budget() {
+fn restore_timeout_retries_with_a_fresh_startup_budget() {
     let directory = cache_fixture();
     let control = directory.path();
     write_test_cache(control);
@@ -324,28 +330,6 @@ fn restore_timeout_can_recover_within_remaining_startup_budget() {
     session.open("She have a dog.".to_owned());
     assert_eq!(correct(&worker, &mut session), "She has a dog.");
     assert_eq!(read_cache_trace(control), "restore\ncorrect\n");
-    worker.shutdown().unwrap();
-}
-
-#[test]
-fn rejected_cache_option_stays_disabled_during_cpu_fallback() {
-    let directory = cache_fixture();
-    let control = directory.path();
-    for file in ["reject-cache", "fail-auto-without-cache"] {
-        std::fs::write(control.join(file), "").unwrap();
-    }
-    let worker = start_cache_worker_with(control, EngineMode::Auto, CACHE_TEST_TIMEOUTS);
-    worker.preload();
-    wait_for(
-        || !worker.is_preparing(),
-        "CPU fallback must release correction",
-    );
-
-    let mut session = crate::session::Session::default();
-    session.open("She have a dog.".to_owned());
-    assert_eq!(correct(&worker, &mut session), "She has a dog.");
-    assert_eq!(read_attempts(control), "Auto true\nAuto false\nCpu false\n");
-    assert_eq!(read_cache_trace(control), "correct\n");
     worker.shutdown().unwrap();
 }
 
@@ -379,7 +363,7 @@ fn cpu_fallback_after_unhealthy_cache_starts_without_persistence() {
 }
 
 #[test]
-fn unrelated_auto_startup_failure_uses_cpu_cache_identity() {
+fn startup_exit_disables_persistence_through_cpu_fallback() {
     let directory = cache_fixture();
     let control = directory.path();
     write_test_cache(control);
@@ -388,14 +372,14 @@ fn unrelated_auto_startup_failure_uses_cpu_cache_identity() {
     worker.preload();
     wait_for(
         || !worker.is_preparing(),
-        "CPU restore must release correction",
+        "CPU fallback must release correction",
     );
 
     let mut session = crate::session::Session::default();
     session.open("She have a dog.".to_owned());
     assert_eq!(correct(&worker, &mut session), "She has a dog.");
-    assert_eq!(read_attempts(control), "Auto true\nCpu true\n");
-    assert_eq!(read_cache_trace(control), "restore\ncorrect\n");
+    assert_eq!(read_attempts(control), "Auto true\nAuto false\nCpu false\n");
+    assert_eq!(read_cache_trace(control), "correct\n");
     worker.shutdown().unwrap();
 }
 
@@ -562,9 +546,13 @@ fn prepare_engine<'a>(
     timeout: Duration,
     cancelled: &AtomicBool,
 ) -> Result<&'a mut LlamaServer, CorrectionError> {
-    super::prepare_engine(
+    let mut options = super::EngineOptions {
+        mode: *mode,
+        persistence: true,
+    };
+    let result = super::prepare_engine(
         server,
-        mode,
+        &mut options,
         &mut |mode, _| start(mode),
         EngineTimeouts {
             startup: timeout,
@@ -573,7 +561,9 @@ fn prepare_engine<'a>(
         CACHE_TEST_PROMPT,
         cancelled,
         &mut None,
-    )
+    );
+    *mode = options.mode;
+    result
 }
 
 #[test]
@@ -887,20 +877,17 @@ fn fake_engine_process() {
     let Ok(behavior) = std::env::var("CORRECTE_TEST_ENGINE_BEHAVIOR") else {
         return;
     };
-    if behavior == "reject-cache" {
-        writeln!(
-            std::io::stderr(),
-            "error: invalid argument: --slot-save-path"
-        )
-        .unwrap();
-        std::process::exit(1);
-    }
     if behavior == "exit" {
         std::process::exit(1);
     }
     if behavior == "hang" {
         std::thread::sleep(Duration::from_secs(30));
         return;
+    }
+    if std::env::var_os("CORRECTE_TEST_CACHE_CONTROL")
+        .is_some_and(|path| PathBuf::from(path).join("slow-startup").exists())
+    {
+        std::thread::sleep(Duration::from_millis(1250));
     }
     let arguments: Vec<String> =
         serde_json::from_str(&std::env::var("CORRECTE_TEST_ENGINE_ARGUMENTS").unwrap()).unwrap();

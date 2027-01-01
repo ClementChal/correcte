@@ -18,7 +18,7 @@ use super::{CorrectionError, EngineMode, EngineTimeouts, llama_server::LlamaServ
 
 #[cfg(test)]
 pub(super) use self::preparation::prepare_server;
-use self::preparation::{prepare_engine, use_cpu_after_failure};
+use self::preparation::{EngineOptions, prepare_engine, use_cpu_after_failure};
 
 pub(crate) type CorrectionReply = (RequestId, Result<String, CorrectionError>);
 
@@ -85,12 +85,7 @@ impl CorrectionWorker {
             run(
                 mode,
                 &mut |mode, persistence| {
-                    LlamaServer::start_with_persistence(
-                        &model_path,
-                        &engine_program,
-                        mode,
-                        persistence,
-                    )
+                    LlamaServer::start(&model_path, &engine_program, mode, persistence)
                 },
                 engine_timeouts,
                 prompt,
@@ -143,7 +138,7 @@ impl CorrectionWorker {
 }
 
 fn run(
-    mut mode: EngineMode,
+    mode: EngineMode,
     start: &mut impl FnMut(EngineMode, bool) -> Result<LlamaServer, CorrectionError>,
     engine_timeouts: EngineTimeouts,
     prompt: &str,
@@ -152,6 +147,10 @@ fn run(
     state: &WorkerState,
 ) {
     let cancelled = &state.cancelled;
+    let mut options = EngineOptions {
+        mode,
+        persistence: true,
+    };
     let mut server: Option<LlamaServer> = None;
     while let Ok(request) = requests.recv() {
         if cancelled.load(Ordering::Relaxed) {
@@ -165,7 +164,7 @@ fn run(
                 };
                 let result = prepare_engine(
                     &mut server,
-                    &mut mode,
+                    &mut options,
                     start,
                     engine_timeouts,
                     prompt,
@@ -191,7 +190,7 @@ fn run(
         state.pending_preparations.fetch_add(1, Ordering::Relaxed);
         let prepared = prepare_engine(
             &mut server,
-            &mut mode,
+            &mut options,
             start,
             engine_timeouts,
             prompt,
@@ -218,10 +217,10 @@ fn run(
             if let Some(current) = server.as_mut()
                 && let Ok(Some(status)) = current.exit_status()
             {
-                use_cpu_after_failure(&mut mode, &CorrectionError::ServerExited(status));
+                use_cpu_after_failure(&mut options.mode, &CorrectionError::ServerExited(status));
             }
             server.take();
-            use_cpu_after_failure(&mut mode, error);
+            use_cpu_after_failure(&mut options.mode, error);
         }
         if replies.send((id, result)).is_err() {
             break;

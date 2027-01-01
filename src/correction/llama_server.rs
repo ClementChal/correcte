@@ -3,11 +3,7 @@ mod cache;
 use std::{
     path::Path,
     process::{Command, ExitStatus, Stdio},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc::Receiver,
-    },
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -21,20 +17,12 @@ use super::{
     transport::{Connection, Response},
 };
 
-use self::cache::capture_launch_diagnostic;
-
 pub(super) struct LlamaServer {
     child: ManagedChild,
     connection: Connection,
-    launch_diagnostic: Option<LaunchDiagnostic>,
     pub(super) prompt_cache_launch: Option<PromptCacheLaunch>,
     #[cfg(test)]
     pub(super) resolve_cache_root: Option<Box<dyn FnOnce() -> std::path::PathBuf + Send>>,
-}
-
-struct LaunchDiagnostic {
-    rejected: Receiver<bool>,
-    _startup: Arc<()>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,16 +45,7 @@ pub(crate) fn valid_model_path(path: &Path) -> bool {
 }
 
 impl LlamaServer {
-    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn start(
-        model_path: &Path,
-        engine_program: &Path,
-        mode: EngineMode,
-    ) -> Result<Self, CorrectionError> {
-        Self::start_with_persistence(model_path, engine_program, mode, true)
-    }
-
-    pub(super) fn start_with_persistence(
         model_path: &Path,
         engine_program: &Path,
         mode: EngineMode,
@@ -88,37 +67,22 @@ impl LlamaServer {
                 .map(PromptCacheLaunch::staging_directory),
         );
         connection.configure(&mut command);
-        let server = Self::spawn_with_cache(&mut command, connection, prompt_cache_launch)?;
+        let server = Self::spawn(&mut command, connection, prompt_cache_launch)?;
         let cache_enabled = server.prompt_cache_launch.is_some();
         log::info!("engine_mode_requested mode={mode:?} cache_enabled={cache_enabled}");
         Ok(server)
     }
 
-    #[cfg(test)]
     pub(super) fn spawn(
-        command: &mut Command,
-        connection: Connection,
-    ) -> Result<Self, CorrectionError> {
-        Self::spawn_with_cache(command, connection, None)
-    }
-
-    pub(super) fn spawn_with_cache(
         command: &mut Command,
         connection: Connection,
         prompt_cache_launch: Option<PromptCacheLaunch>,
     ) -> Result<Self, CorrectionError> {
-        let launch_diagnostic = prompt_cache_launch
-            .as_ref()
-            .and_then(|_| capture_launch_diagnostic(command).ok());
         let child = ManagedChild::spawn(command).map_err(CorrectionError::StartServer)?;
-        // Release the parent's writer so the reader sees EOF when the child exits.
-        command.stderr(Stdio::null());
-
         log::info!("engine_started");
         Ok(Self {
             child,
             connection,
-            launch_diagnostic,
             prompt_cache_launch,
             #[cfg(test)]
             resolve_cache_root: None,
@@ -149,7 +113,6 @@ impl LlamaServer {
             return Err(CorrectionError::EndpointInUse);
         }
         result?;
-        self.launch_diagnostic.take();
         log::info!("engine_ready");
         Ok(())
     }

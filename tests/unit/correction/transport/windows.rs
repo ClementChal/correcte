@@ -555,7 +555,8 @@ fn spawn_fake(
         drop(connection.reservation.take());
     }
     let engine =
-        crate::correction::llama_server::LlamaServer::spawn(&mut command, connection).unwrap();
+        crate::correction::llama_server::LlamaServer::spawn(&mut command, connection, None)
+            .unwrap();
     let pid = wait_for_pid(marker);
     // SAFETY: The live helper PID is obtained via its ready marker. The returned handle is owned.
     let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };

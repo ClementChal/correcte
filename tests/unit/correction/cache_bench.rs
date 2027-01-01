@@ -1,13 +1,3 @@
-fn reused_tokens(total: u64, evaluated: u64) -> Option<u64> {
-    total.checked_sub(evaluated)
-}
-
-#[test]
-fn cache_metrics_reject_inconsistent_counts() {
-    assert_eq!(reused_tokens(375, 76), Some(299));
-    assert_eq!(reused_tokens(3, 4), None);
-}
-
 use std::{env, fs, path::PathBuf, sync::atomic::AtomicBool, time::Instant};
 
 use serde_json::Value;
@@ -55,8 +45,7 @@ fn benchmark_prompt_cache() {
     let start = |scenario, persistence| {
         let start = Instant::now();
         let mut server =
-            LlamaServer::start_with_persistence(&model, &engine, EngineMode::Auto, persistence)
-                .unwrap();
+            LlamaServer::start(&model, &engine, EngineMode::Auto, persistence).unwrap();
         let launch = start.elapsed().as_secs_f64() * 1_000.0;
         server
             .wait_until_ready(timeouts.startup, &cancelled)
@@ -87,7 +76,7 @@ fn benchmark_prompt_cache() {
         let evaluated = timings["prompt_n"].as_u64();
         let reused = total
             .zip(evaluated)
-            .and_then(|(total, evaluated)| reused_tokens(total, evaluated));
+            .and_then(|(total, evaluated)| total.checked_sub(evaluated));
         let prompt_ms = timings["prompt_ms"].as_f64();
         let generation_ms = timings["predicted_ms"].as_f64();
         println!(

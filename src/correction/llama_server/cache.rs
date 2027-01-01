@@ -1,12 +1,5 @@
 use std::{
-    io::{self, Read},
-    process::Command,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    thread,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -16,22 +9,9 @@ use crate::correction::{
     protocol::{CHAT_ENDPOINT, SlotAction, decode_slot, decode_warmup, encode_slot, encode_warmup},
 };
 
-use super::{LaunchDiagnostic, LlamaServer, check_running};
+use super::{LlamaServer, check_running};
 
 impl LlamaServer {
-    pub(in crate::correction) fn rejected_cache_option(&mut self, deadline: Instant) -> bool {
-        self.launch_diagnostic.take().is_some_and(|diagnostic| {
-            diagnostic
-                .rejected
-                .recv_timeout(
-                    deadline
-                        .saturating_duration_since(Instant::now())
-                        .min(Duration::from_millis(100)),
-                )
-                .unwrap_or(false)
-        })
-    }
-
     pub(in crate::correction) fn prepare_prompt_cache(
         &mut self,
         prompt: &str,
@@ -183,42 +163,6 @@ fn log_cache_request<T>(
         ),
     }
     result
-}
-
-pub(super) fn capture_launch_diagnostic(command: &mut Command) -> io::Result<LaunchDiagnostic> {
-    const DIAGNOSTIC_LIMIT: usize = 8192;
-    let (mut reader, writer) = io::pipe()?;
-    let (send, rejected) = mpsc::channel();
-    let startup = Arc::new(());
-    let capture = Arc::downgrade(&startup);
-    thread::Builder::new().spawn(move || {
-        // Read a bounded prefix during startup. Drain the pipe for the remaining lifetime.
-        let mut prefix = Vec::new();
-        let mut buffer = [0; 1024];
-        while capture.strong_count() > 0 && prefix.len() < DIAGNOSTIC_LIMIT {
-            let Ok(length) = reader.read(&mut buffer) else {
-                break;
-            };
-            if length == 0 || capture.strong_count() == 0 {
-                break;
-            }
-            prefix.extend_from_slice(&buffer[..length.min(DIAGNOSTIC_LIMIT - prefix.len())]);
-        }
-        let option_rejected = [
-            b"error: invalid argument: --slot-save-path".as_slice(),
-            b"error while handling argument \"--slot-save-path\"",
-        ]
-        .iter()
-        .any(|needle| prefix.windows(needle.len()).any(|part| part == *needle));
-        drop(prefix);
-        let _ = send.send(option_rejected);
-        let _ = io::copy(&mut reader, &mut io::sink());
-    })?;
-    command.stderr(writer);
-    Ok(LaunchDiagnostic {
-        rejected,
-        _startup: startup,
-    })
 }
 
 fn cache_time_remaining(

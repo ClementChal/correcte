@@ -12,7 +12,7 @@ fn pending_cache_keeps_editor_usable() {
     assert!(!view.can_correct && !view.correcting);
     assert!(view.can_copy);
     assert_eq!(editor.text(), "Texte");
-    assert!(editor.can_correct(false));
+    assert!(editor.view(&localizer, false).can_correct);
 }
 
 #[test]
@@ -22,7 +22,6 @@ fn empty_editor_cannot_correct() {
     editor.session.open(String::new());
 
     for preparing in [true, false] {
-        assert!(!editor.can_correct(preparing));
         assert!(!editor.view(&localizer, preparing).can_correct);
     }
 }

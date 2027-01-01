@@ -224,7 +224,7 @@ fn preparation_timeout_reaps_the_running_server_and_removes_its_socket_directory
     command
         .args(["-c", r#"printf '%s\n' "$$"; exec /usr/bin/sleep 30"#])
         .stdout(Stdio::from(OwnedFd::from(pid_writer)));
-    let mut server = Some(LlamaServer::spawn(&mut command, connection).unwrap());
+    let mut server = Some(LlamaServer::spawn(&mut command, connection, None).unwrap());
     drop(command);
     let mut pid = String::new();
     BufReader::new(pid_reader).read_line(&mut pid).unwrap();
@@ -255,6 +255,7 @@ fn detects_engine_exit_before_readiness() {
         &model,
         Path::new("/usr/bin/false"),
         crate::correction::EngineMode::Cpu,
+        false,
     )
     .unwrap();
     assert!(matches!(
@@ -272,7 +273,7 @@ fn slot_requests_post_the_fixed_filename_over_the_private_socket() {
     listener.set_nonblocking(true).unwrap();
     let mut command = Command::new("/usr/bin/sleep");
     command.arg("30");
-    let mut server = LlamaServer::spawn(&mut command, connection).unwrap();
+    let mut server = LlamaServer::spawn(&mut command, connection, None).unwrap();
     thread::scope(|scope| {
         scope.spawn(|| {
             for (endpoint, response) in [

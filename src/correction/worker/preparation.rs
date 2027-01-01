@@ -35,9 +35,14 @@ pub(super) fn use_cpu_after_failure(mode: &mut EngineMode, error: &CorrectionErr
     }
 }
 
+pub(super) struct EngineOptions {
+    pub(super) mode: EngineMode,
+    pub(super) persistence: bool,
+}
+
 pub(super) fn prepare_engine<'a>(
     server: &'a mut Option<LlamaServer>,
-    mode: &mut EngineMode,
+    options: &mut EngineOptions,
     start: &mut impl FnMut(EngineMode, bool) -> Result<LlamaServer, CorrectionError>,
     timeouts: EngineTimeouts,
     prompt: &str,
@@ -53,7 +58,7 @@ pub(super) fn prepare_engine<'a>(
         match current.exit_status() {
             Ok(Some(status)) => {
                 server.take();
-                use_cpu_after_failure(mode, &CorrectionError::ServerExited(status));
+                use_cpu_after_failure(&mut options.mode, &CorrectionError::ServerExited(status));
             }
             Ok(None) => (),
             Err(error) => {
@@ -62,60 +67,48 @@ pub(super) fn prepare_engine<'a>(
             }
         }
     }
-    let mut persistence = true;
     loop {
-        let started = Instant::now();
-        let preparation_deadline = started + timeouts.startup + timeouts.request;
-        let mut remaining_startup = timeouts.startup;
-        let error = loop {
-            let started = Instant::now();
-            let deadline = (started + remaining_startup).min(preparation_deadline);
-            let ready = prepare_server_until(
-                server,
-                &mut || start(*mode, persistence),
-                deadline,
-                cancelled,
-            );
-            remaining_startup = remaining_startup.saturating_sub(started.elapsed());
-            let (error, cache_failed) = match ready {
-                Ok(current) => {
-                    if cancelled.load(Ordering::Relaxed) {
-                        server.take();
-                        return Err(CorrectionError::Cancelled);
-                    }
-                    if let Some(reply) = reply.take() {
-                        let _ = reply.send(Ok(()));
-                    }
-                    let deadline = (Instant::now() + timeouts.request).min(preparation_deadline);
-                    match current.prepare_prompt_cache(prompt, deadline, cancelled) {
-                        Ok(()) if !cancelled.load(Ordering::Relaxed) => {
-                            return Ok(server.as_mut().expect("ready server exists"));
-                        }
-                        Ok(()) => (CorrectionError::Cancelled, false),
-                        Err(error) => (error, true),
-                    }
+        let ready = prepare_server_until(
+            server,
+            &mut || start(options.mode, options.persistence),
+            Instant::now() + timeouts.startup,
+            cancelled,
+        );
+        let (error, cache_failed) = match ready {
+            Ok(current) => {
+                if cancelled.load(Ordering::Relaxed) {
+                    server.take();
+                    return Err(CorrectionError::Cancelled);
                 }
-                Err(failure) => failure,
-            };
-            server.take();
-            if cancelled.load(Ordering::Relaxed) || matches!(error, CorrectionError::Cancelled) {
-                return Err(CorrectionError::Cancelled);
+                if let Some(reply) = reply.take() {
+                    let _ = reply.send(Ok(()));
+                }
+                match current.prepare_prompt_cache(
+                    prompt,
+                    Instant::now() + timeouts.request,
+                    cancelled,
+                ) {
+                    Ok(()) if !cancelled.load(Ordering::Relaxed) => {
+                        return Ok(server.as_mut().expect("ready server exists"));
+                    }
+                    Ok(()) => (CorrectionError::Cancelled, false),
+                    Err(error) => (error, true),
+                }
             }
-            if cache_failed && persistence {
-                log::warn!(
-                    "prompt_cache_retry_without_persistence mode={mode:?} error={error} remaining_startup_ms={} remaining_preparation_ms={}",
-                    remaining_startup.as_millis(),
-                    preparation_deadline
-                        .saturating_duration_since(Instant::now())
-                        .as_millis()
-                );
-                persistence = false;
-            } else {
-                break error;
-            }
+            Err(failure) => failure,
         };
-        // The CPU gets a fresh deadline even when automatic startup used its entire budget.
-        if !use_cpu_after_failure(mode, &error) {
+        server.take();
+        if cancelled.load(Ordering::Relaxed) || matches!(error, CorrectionError::Cancelled) {
+            return Err(CorrectionError::Cancelled);
+        }
+        if cache_failed && options.persistence {
+            log::warn!(
+                "prompt_cache_retry_without_persistence mode={:?} error={error} startup_budget_ms={}",
+                options.mode,
+                timeouts.startup.as_millis()
+            );
+            options.persistence = false;
+        } else if !use_cpu_after_failure(&mut options.mode, &error) {
             return Err(error);
         }
     }
@@ -157,15 +150,15 @@ fn prepare_server_until<'a>(
         match result {
             Ok(()) => return Ok(server.as_mut().expect("ready server exists")),
             Err(error) => {
-                let cache_rejected = matches!(error, CorrectionError::ServerExited(_))
-                    && !cancelled.load(Ordering::Relaxed)
+                // A closed engine cannot tell us whether the cache flag caused its exit.
+                let cache_enabled_exit = matches!(error, CorrectionError::ServerExited(_))
                     && server
-                        .as_mut()
-                        .is_some_and(|current| current.rejected_cache_option(deadline));
+                        .as_ref()
+                        .is_some_and(|current| current.prompt_cache_launch.is_some());
                 log::warn!("engine_preparation_failed error={error}");
                 server.take();
                 if !matches!(error, CorrectionError::EndpointInUse) || attempt == MAX_ATTEMPTS {
-                    return Err((error, cache_rejected));
+                    return Err((error, cache_enabled_exit));
                 }
             }
         }
