@@ -76,6 +76,8 @@ On Debian, the cache lives in `$XDG_CACHE_HOME/correcte/`, usually `~/.cache/cor
 
 Correction remains available when the cache is missing, unusable, or unsupported. Correcte skips persistence for split GGUF models.
 
+Cache logs record stage starts and outcomes, elapsed time, and whether persistence is enabled for each engine launch. A cache-free retry includes the remaining preparation and startup time. The logs omit cache paths, prompts, and user text.
+
 ## Build and troubleshoot
 
 The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and automatic releases. For a development build on Debian, install Rustup, Node.js 24 and the following dependencies, then run these commands from the repository root.
