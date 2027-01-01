@@ -106,6 +106,7 @@ fn rejects_stale_identities_and_separates_modes() {
     assert_ne!(cpu.entry, current.entry);
 
     let original_time = fs::metadata(&fixture.engine).unwrap().modified().unwrap();
+    wait_for_stable_timestamps();
     fs::write(&fixture.engine, "synthetic change").unwrap();
     File::options()
         .write(true)
@@ -218,7 +219,6 @@ fn rejects_public_permissions_and_cache_links() {
 }
 
 fn wait_for_stable_timestamps() {
-    #[cfg(target_os = "linux")]
     std::thread::sleep(std::time::Duration::from_millis(125));
 }
 

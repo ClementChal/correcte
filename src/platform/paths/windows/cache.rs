@@ -32,6 +32,8 @@ use crate::platform::windows_security::{
     LocalAllocation, current_user_sid, security_descriptor, sid_string,
 };
 
+const BUILTIN_ADMINISTRATORS_SID: &str = "S-1-5-32-544";
+
 fn wide_path(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
@@ -173,8 +175,10 @@ fn private_cache_permissions(file: &File, protected_root: bool) -> io::Result<()
     let ace = unsafe { &*ace.cast::<ACCESS_ALLOWED_ACE>() };
     let sid = current_user_sid()?;
     // SAFETY: Both SIDs are from the live security descriptor.
-    if unsafe { sid_string(owner)? } != sid {
-        return Err(denied("cache owner differs from the current user"));
+    let owner = unsafe { sid_string(owner)? };
+    // Windows can assign the local Administrators group as owner of new children of an elevated process.
+    if owner != sid && (protected_root || owner != BUILTIN_ADMINISTRATORS_SID) {
+        return Err(denied("unexpected cache owner"));
     }
     if ace.Mask != FILE_ALL_ACCESS
         || unsafe { sid_string((&raw const ace.SidStart).cast_mut().cast())? } != sid
