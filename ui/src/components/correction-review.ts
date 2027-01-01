@@ -32,12 +32,13 @@ export function mountCorrectionReview(
 
   function position() {
     if (!anchor) return;
+    const margin = 12;
     const rect = anchor.getBoundingClientRect();
     const lower = rect.bottom + 8;
-    const top = lower + detail.offsetHeight <= innerHeight - 8
+    const top = lower + detail.offsetHeight <= innerHeight - margin
       ? lower : rect.top - detail.offsetHeight - 8;
-    detail.style.top = Math.max(8, Math.min(top, innerHeight - detail.offsetHeight - 8)) + "px";
-    detail.style.left = Math.max(8, Math.min(rect.left, innerWidth - detail.offsetWidth - 8)) + "px";
+    detail.style.top = Math.max(margin, Math.min(top, innerHeight - detail.offsetHeight - margin)) + "px";
+    detail.style.left = Math.max(margin, Math.min(rect.left, innerWidth - detail.offsetWidth - margin)) + "px";
   }
 
   function open(marker: HTMLElement) {
@@ -45,6 +46,7 @@ export function mountCorrectionReview(
     if (!change || !draft.isContentEditable) return;
     close();
     anchor = marker;
+    detail.dataset.kind = !change.before ? "addition" : !change.after ? "deletion" : "replacement";
     before.textContent = change.before || labels["correction-no-text"];
     after.textContent = change.after || labels["correction-no-text"];
     marker.setAttribute("aria-expanded", "true");

@@ -42,14 +42,52 @@
 }
 
 #correction-detail {
-  width: min(23rem, calc(100vw - 16px));
-  max-height: calc(100vh - 16px);
-  overflow: auto;
+  width: max-content;
+  min-width: min(184px, calc(100vw - 24px));
+  max-width: min(384px, calc(100vw - 24px));
+  max-height: calc(100svh - 24px);
+  overflow-y: auto;
+  box-shadow: var(--correcte-review-shadow);
 }
 
-#correction-detail p {
+.correction-detail-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+
+.correction-detail-row span {
+  color: var(--correcte-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.correction-detail-row p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+#correction-before {
+  color: var(--correcte-muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+#correction-after {
+  color: var(--color-base-content);
+  font-weight: 600;
+}
+
+#correction-detail[data-kind="addition"] #correction-before {
+  font-style: italic;
+  text-decoration: none;
+}
+
+#correction-detail[data-kind="deletion"] #correction-after {
+  font-style: italic;
+  font-weight: 400;
 }
 
 #correction-skeleton {

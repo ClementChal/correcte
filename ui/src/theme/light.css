@@ -30,4 +30,5 @@
   --correcte-selection: #2e665f22;
   --correcte-scrollbar: var(--correcte-editor-border);
   --correcte-skeleton: #b9c9c1;
+  --correcte-review-shadow: 0 16px 48px #263e3214;
 }
