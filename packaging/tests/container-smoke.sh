@@ -2,7 +2,7 @@
 set -eu
 
 work=$(mktemp -d)
-trap 'kill ${app_pid:-} "$wm_pid" 2>/dev/null || true; cat "$work/openbox.log" "$work/correcte.log" 2>/dev/null || true' EXIT
+trap 'result=$?; kill ${app_pid:-} ${wm_pid:-} 2>/dev/null || true; if [ "$result" -ne 0 ]; then cat "$work/openbox.log" "$work/correcte.log" "$work"/state/correcte/logs/* 2>/dev/null || true; fi' EXIT
 export XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state"
 mkdir -p "$XDG_CONFIG_HOME/correcte" "$work/bin"
 printf 'language = "en"\nmodel_path = "/test-model.gguf"\n' > "$XDG_CONFIG_HOME/correcte/config.toml"
@@ -12,6 +12,7 @@ export PATH="$work/bin:$PATH"
 
 expect_clipboard() {
     for attempt in $(seq 1 25); do
+        xdotool key --clearmodifiers ctrl+shift+c
         result=$(xclip -selection clipboard -o)
         [ "$result" = "$1" ] && return 0
         sleep 0.2
@@ -27,6 +28,19 @@ expect_editor_focus() {
     done
     printf 'Correcte did not focus window %s.\n' "$window" >&2
     return 1
+}
+
+correct_clipboard() {
+    for attempt in $(seq 1 100); do
+        [ "$(grep -h correction_started "$XDG_STATE_HOME"/correcte/logs/* 2>/dev/null | wc -l)" -ge "$1" ] && break
+        xdotool key --clearmodifiers ctrl+Return
+        sleep 0.2
+    done
+    for attempt in $(seq 1 400); do
+        [ "$(grep -h correction_completed "$XDG_STATE_HOME"/correcte/logs/* 2>/dev/null | wc -l)" -ge "$1" ] && break
+        sleep 0.3
+    done
+    expect_clipboard 'She has a dog.'
 }
 
 openbox > "$work/openbox.log" 2>&1 &
@@ -58,27 +72,30 @@ if ss -lntp | grep -F "pid=$engine_pid,"; then exit 1; fi
 test -z "$(ip -o addr show scope global)"
 dpkg-query -S /usr/lib/correcte/llama-server
 
-xdotool key --clearmodifiers ctrl+Return
-for attempt in $(seq 1 400); do
-    grep -q correction_completed "$XDG_STATE_HOME"/correcte/logs/* 2>/dev/null && break
-    sleep 0.3
-done
-cat "$work/correcte.log"
-grep correction_completed "$XDG_STATE_HOME"/correcte/logs/*
-xdotool key --clearmodifiers ctrl+shift+c
-expect_clipboard 'She has a dog.'
+correct_clipboard 1
 printf 'Offline correction: %s\n' 'She has a dog.'
 
-xdotool key --clearmodifiers ctrl+z ctrl+shift+c
+# From the draft, Tab reaches the changed passage. Enter opens the bubble and focuses Undo.
+xdotool key --clearmodifiers --delay 100 Tab Return Return
 expect_clipboard 'She have a dog.'
+printf 'Local correction rollback passed.\n'
+
+correct_clipboard 2
+xdotool key --clearmodifiers --delay 100 Tab Tab Return
+expect_clipboard 'She have a dog.'
+printf 'Global correction rollback passed.\n'
 xdotool windowminimize --sync "$window"
 printf 'Clipboard after reopening' | xclip -silent -selection clipboard
 correcte
 expect_editor_focus
 xdotool key --clearmodifiers ctrl+End
 xdotool type '!'
-xdotool key --clearmodifiers ctrl+shift+c
 expect_clipboard 'Clipboard after reopening!'
+xdotool key --clearmodifiers ctrl+z
+expect_clipboard 'Clipboard after reopening'
+xdotool key --clearmodifiers ctrl+End Return Shift+Return
+xdotool type 'Second paragraph'
+expect_clipboard "$(printf 'Clipboard after reopening\n\nSecond paragraph')"
 test "$(pgrep -P "$app_pid" -x llama-server)" = "$engine_pid"
 
 xdotool key --clearmodifiers alt+F4

@@ -1,6 +1,43 @@
 use super::Session;
 
 #[test]
+fn local_revert_preserves_global_undo_until_the_original_is_restored() {
+    for restore_globally in [true, false] {
+        let mut session = Session::default();
+        session.open("A B".into());
+        let correction = session.start_correction().unwrap();
+        session.complete_correction(correction.id, Ok("X Y".into()));
+
+        assert!(session.apply_local_revert("X Y", "A Y".into()));
+        assert_eq!(session.text(), "A Y");
+        assert!(session.can_undo_correction());
+        if restore_globally {
+            assert!(session.undo_correction());
+        } else {
+            assert!(session.apply_local_revert("A Y", "A B".into()));
+        }
+        assert_eq!(session.text(), "A B");
+        assert!(!session.can_undo_correction());
+    }
+}
+
+#[test]
+fn local_revert_checks_the_current_draft_after_manual_edit() {
+    let mut session = Session::default();
+    assert!(!session.apply_local_revert("", "A".into()));
+    session.open("A B".into());
+    let correction = session.start_correction().unwrap();
+    assert!(!session.apply_local_revert("A B", "too early".into()));
+    session.complete_correction(correction.id, Ok("X Y".into()));
+    session.edit("manual Y".into());
+    assert!(!session.can_undo_correction());
+    assert!(!session.apply_local_revert("X Y", "A Y".into()));
+    assert_eq!(session.text(), "manual Y");
+    assert!(session.apply_local_revert("manual Y", "manual B".into()));
+    assert_eq!(session.text(), "manual B");
+}
+
+#[test]
 fn correction_uses_current_text_and_prevents_edits_until_result() {
     let mut session = Session::default();
     session.open("copied".into());

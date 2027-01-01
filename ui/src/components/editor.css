@@ -1,4 +1,6 @@
 #draft {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   caret-color: var(--color-primary);
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -10,8 +12,44 @@
   color: var(--color-base-content);
 }
 
-#draft[readonly] {
+#draft[data-empty]::before {
+  content: attr(placeholder);
+  color: var(--correcte-muted);
+  pointer-events: none;
+}
+
+#draft[contenteditable="false"] {
   color: transparent;
+}
+
+#draft[contenteditable="false"]::before,
+#draft[contenteditable="false"] [data-correction] {
+  visibility: hidden;
+}
+
+#draft [data-correction] {
+  background-color: var(--correcte-selection);
+  border-radius: 0.2em;
+  text-decoration: underline dotted;
+}
+
+#draft [data-deletion]::before {
+  content: "";
+  display: inline-block;
+  margin-inline: 0.12em;
+  height: 0.75em;
+  border-inline-start: 2px dotted currentColor;
+}
+
+#correction-detail {
+  width: min(23rem, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+}
+
+#correction-detail p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 #correction-skeleton {

@@ -8,8 +8,9 @@
       </button>
     </div>
     <div class="relative min-h-0 flex-1">
-      <textarea id="draft" class="textarea textarea-ghost block h-full min-h-0 w-full resize-none rounded-none border-0 bg-transparent! px-3 pt-0 pb-3 text-base leading-draft outline-none!"
-        spellcheck="false" autocorrect="off" autocomplete="off" data-placeholder="text-to-correct" data-aria-label="text-to-correct" aria-describedby="editor-status"></textarea>
+      <div id="draft" class="block h-full min-h-0 w-full overflow-auto px-3 pt-0 pb-3 text-base leading-draft outline-none!"
+        contenteditable="plaintext-only" role="textbox" aria-multiline="true"
+        spellcheck="false" autocorrect="off" autocomplete="off" data-placeholder="text-to-correct" data-aria-label="text-to-correct" aria-describedby="editor-status"></div>
       <div id="correction-skeleton" class="pointer-events-none absolute inset-0 overflow-hidden" hidden aria-hidden="true">
         <div id="draft-measurement" class="invisible absolute top-0 left-0"></div>
         <div id="correction-lines"></div>
@@ -28,4 +29,11 @@
       <span id="correct-label" data-label="correct-action"></span>
     </button>
   </footer>
+  <div id="correction-detail" class="fixed z-20 rounded-box border border-editor-border bg-base-200 p-3 shadow-lg" role="dialog" data-aria-label="correction-detail" hidden>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="min-w-0"><span class="muted-action text-xs" data-label="correction-before"></span><p id="correction-before"></p></div>
+      <div class="min-w-0"><span class="muted-action text-xs" data-label="correction-after"></span><p id="correction-after"></p></div>
+    </div>
+    <button id="correction-revert" class="btn btn-ghost btn-xs mt-2" type="button" data-label="undo-correction-action"></button>
+  </div>
 </section>

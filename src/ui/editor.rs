@@ -8,12 +8,20 @@ use crate::{
     session::{Completion, RequestId, Session},
 };
 
+use super::correction_diff::{CorrectionSegment, diff_correction};
 use super::{Runtime, clipboard::Clipboard, error_messages, view::EditorView};
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(super) enum Action {
-    Edit { text: String },
+    Edit {
+        text: String,
+    },
+    RevertCorrectionSegment {
+        #[serde(rename = "expectedText")]
+        expected_text: String,
+        text: String,
+    },
     Correct,
     Copy,
     Undo,
@@ -93,6 +101,16 @@ impl Editor {
                 self.session.edit(text);
                 self.status.clear();
             }
+            Action::RevertCorrectionSegment {
+                expected_text,
+                text,
+            } => {
+                if !self.session.apply_local_revert(&expected_text, text) {
+                    self.revision += 1;
+                    return true;
+                }
+                self.status.clear();
+            }
             Action::Correct => match runtime {
                 Runtime::Ready(worker) => {
                     if preparing {
@@ -140,7 +158,7 @@ impl Editor {
         &mut self,
         worker: &CorrectionWorker,
         localizer: &Localizer,
-    ) -> Option<bool> {
+    ) -> Option<Vec<CorrectionSegment>> {
         let (id, result) = match worker.replies.try_recv() {
             Ok(reply) => reply,
             Err(TryRecvError::Disconnected) => (
@@ -157,7 +175,7 @@ impl Editor {
         id: RequestId,
         result: Result<String, CorrectionError>,
         localizer: &Localizer,
-    ) -> Option<bool> {
+    ) -> Option<Vec<CorrectionSegment>> {
         if matches!(result, Err(CorrectionError::WorkerStopped)) {
             log::error!("correction_failed request_id={id:?} error=worker_stopped");
         }
@@ -175,8 +193,12 @@ impl Editor {
         };
         if replaced {
             self.revision += 1;
+            return Some(diff_correction(
+                self.session.text_before_correction()?,
+                self.text(),
+            ));
         }
-        Some(replaced)
+        Some(Vec::new())
     }
 }
 

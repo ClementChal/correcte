@@ -2,26 +2,54 @@ import { readClipboard, writeClipboard } from "../api";
 import { element } from "../dom";
 
 export function mountEditorMenu(
-  input: HTMLTextAreaElement,
+  input: HTMLElement,
+  readText: (root?: Node) => string,
   revision: () => number,
   showError: (message: string) => void,
 ) {
   const menu = element("editor-menu");
   const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+  let menuDraft: { revision: number; text: string; range: Range | null } | null = null;
+
+  function selectionInDraft() {
+    const selection = getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    return range && input.contains(range.commonAncestorContainer) ? range : null;
+  }
+
+  function editSelection(inputType: string, command: string, text?: string) {
+    // Webviews may fire only input when an edit comes from the custom menu.
+    if (input.dispatchEvent(new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true }))) {
+      document.execCommand(command, false, text);
+    }
+  }
 
   function close(focus = false) {
-    if (menu.hidden) return;
+    if (menu.hidden) return false;
     menu.hidden = true;
-    if (focus) input.focus({ preventScroll: true });
+    const saved = menuDraft;
+    menuDraft = null;
+    if (!focus || !saved || !input.isContentEditable ||
+        saved.revision !== revision() || saved.text !== readText()) return false;
+    input.focus({ preventScroll: true });
+    if (saved.range) {
+      const selection = getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(saved.range);
+    }
+    return true;
   }
 
   function open(x: number, y: number) {
-    if (input.readOnly) return;
-    const selection = input.selectionStart !== input.selectionEnd;
+    if (!input.isContentEditable) return;
+    const range = selectionInDraft();
+    const selection = range && !range.collapsed;
+    const text = readText();
+    menuDraft = { revision: revision(), text, range: range?.cloneRange() ?? null };
     items.forEach((item) => {
       const action = item.dataset.edit;
       item.disabled = (action === "cut" || action === "copy") && !selection ||
-        action === "selectAll" && !input.value;
+        action === "selectAll" && !text;
       item.parentElement?.classList.toggle("menu-disabled", item.disabled);
     });
     menu.hidden = false;
@@ -45,22 +73,33 @@ export function mountEditorMenu(
   });
 
   items.forEach((item) => item.addEventListener("click", async () => {
-    const { selectionStart, selectionEnd, value } = input;
+    if (!close(true)) return;
+    const range = selectionInDraft();
+    const startNode = range?.startContainer;
+    const endNode = range?.endContainer;
+    const startOffset = range?.startOffset;
+    const endOffset = range?.endOffset;
+    const selectedText = range ? readText(range.cloneContents()) : "";
+    const value = readText();
     const activeRevision = revision();
     const action = item.dataset.edit;
-    close(true);
     // Keep an asynchronous clipboard result tied to the selection that opened the action.
-    const selectionIsCurrent = () => revision() === activeRevision && !input.readOnly &&
-      input.value === value && input.selectionStart === selectionStart && input.selectionEnd === selectionEnd;
+    const selectionIsCurrent = () => {
+      const current = selectionInDraft();
+      return revision() === activeRevision && input.isContentEditable && readText() === value &&
+        current?.startContainer === startNode && current?.endContainer === endNode &&
+        current?.startOffset === startOffset && current?.endOffset === endOffset;
+    };
     try {
       if (action === "paste") {
         const text = await readClipboard();
-        if (text !== null && selectionIsCurrent()) document.execCommand("insertText", false, text);
+        if (text !== null && selectionIsCurrent()) editSelection("insertFromPaste", "insertText", text);
       } else if (action === "cut" || action === "copy") {
-        await writeClipboard(value.slice(selectionStart, selectionEnd));
-        if (action === "cut" && selectionIsCurrent()) document.execCommand("delete");
+        if (!range) return;
+        await writeClipboard(selectedText);
+        if (action === "cut" && selectionIsCurrent()) editSelection("deleteByCut", "delete");
       } else if (action === "selectAll") {
-        input.select();
+        getSelection()?.selectAllChildren(input);
       } else if (action === "undo" || action === "redo") {
         document.execCommand(action);
       }

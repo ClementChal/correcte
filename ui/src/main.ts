@@ -39,13 +39,13 @@ async function start() {
   };
   mountWindow(close);
   bindShortcuts(shortcuts, editor, close);
-  const closeMenu = mountEditorMenu(editor.input, () => revision, editor.showError);
+  const closeMenu = mountEditorMenu(editor.input, editor.readText, () => revision, editor.showError);
   render = (update) => {
     if (update.revision !== revision || update.model) closeMenu();
     activation = update.activation;
     revision = update.revision;
     document.documentElement.toggleAttribute("data-animate", update.animations);
-    editor.render(update.editor, update.text, !update.model, update.focus);
+    editor.render(update.editor, update.text, update.correctionDiff, !update.model, update.focus);
     renderSetup(update.model, update.focus);
   };
 
