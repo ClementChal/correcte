@@ -426,6 +426,23 @@ fn replacing_the_listener_after_precheck_receives_no_http_bytes() {
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[test]
+fn slot_requests_post_the_fixed_filename_with_the_private_key() {
+    use crate::correction::protocol::SlotAction::{Restore, Save};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let (mut server, _, _) = spawn_fake("slots", &fixture.path().join("slots"));
+    let cancelled = AtomicBool::new(false);
+    for (action, count) in [(Save, 42), (Restore, 21)] {
+        assert_eq!(
+            server
+                .exchange_slot(action, PROCESS_TIMEOUT, &cancelled)
+                .unwrap(),
+            count
+        );
+    }
+}
+
+#[test]
 fn preparation_failure_reaps_the_listening_engine_and_removes_its_key() {
     use crate::correction::worker::prepare_server;
 
@@ -538,7 +555,8 @@ fn spawn_fake(
         drop(connection.reservation.take());
     }
     let engine =
-        crate::correction::llama_server::LlamaServer::spawn(&mut command, connection).unwrap();
+        crate::correction::llama_server::LlamaServer::spawn(&mut command, connection, None)
+            .unwrap();
     let pid = wait_for_pid(marker);
     // SAFETY: The live helper PID is obtained via its ready marker. The returned handle is owned.
     let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
@@ -613,6 +631,31 @@ fn fake_engine_process() {
     let key =
         std::fs::read_to_string(std::env::var_os("CORRECTE_FAKE_ENGINE_KEY").unwrap()).unwrap();
     let auth = format!("authorization: Bearer {}\n", key.trim());
+    if mode == "slots" {
+        for (endpoint, response) in [
+            (
+                "/slots/0?action=save",
+                r#"{"id_slot":0,"filename":"slot.bin","n_saved":42,"n_written":1024,"timings":{"save_ms":1}}"#,
+            ),
+            (
+                "/slots/0?action=restore",
+                r#"{"id_slot":0,"filename":"slot.bin","n_restored":21,"n_read":512,"timings":{"restore_ms":1}}"#,
+            ),
+        ] {
+            let stream = accept(&listener);
+            let (headers, body) = read_request(&stream);
+            assert!(headers.starts_with(&format!("POST {endpoint} ")));
+            assert!(headers.contains(&auth));
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                serde_json::json!({"filename": "slot.bin"})
+            );
+            respond(stream, 200, response);
+        }
+        // Keep the child alive until the parent reads the final response and drops it.
+        thread::sleep(PROCESS_TIMEOUT);
+        return;
+    }
     let exit = marker.with_extension("exit");
     while !exit.exists() {
         match listener.accept() {

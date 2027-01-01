@@ -3,6 +3,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod cache;
+pub(crate) use cache::{
+    CacheDirectoryGuard, create_private_cache_directory, open_cache_file, private_cache_directory,
+    prompt_cache_file_identity, publish_cache_directory,
+};
+
 fn xdg_path(
     xdg_home: Option<&Path>,
     home: Option<&Path>,
@@ -57,6 +63,15 @@ pub(crate) fn log_directory() -> Option<PathBuf> {
         env::var_os("XDG_STATE_HOME").as_deref().map(Path::new),
         env::home_dir().as_deref(),
     )
+}
+
+pub(crate) fn prompt_cache_directory() -> Option<PathBuf> {
+    xdg_path(
+        env::var_os("XDG_CACHE_HOME").as_deref().map(Path::new),
+        env::var_os("HOME").as_deref().map(Path::new),
+        ".cache",
+    )
+    .map(|directory| directory.join("correcte"))
 }
 
 pub(crate) fn engine_executable() -> io::Result<PathBuf> {

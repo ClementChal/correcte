@@ -58,6 +58,7 @@ struct Desktop {
     shortcuts: ShortcutBindings,
     updates: Option<Channel<Update>>,
     ready: bool,
+    preparing: bool,
     animations: bool,
     started_at: Instant,
     timeouts: EngineTimeouts,
@@ -67,7 +68,7 @@ struct Desktop {
 impl Desktop {
     fn snapshot(&self, replace_text: bool, focus: bool) -> Update {
         Update {
-            editor: self.editor.view(&self.localizer),
+            editor: self.editor.view(&self.localizer, self.preparing),
             model: self.model.clone(),
             activation: self.editor.activation,
             revision: self.editor.revision,
@@ -103,6 +104,7 @@ impl Desktop {
                 let previous = model.clone();
                 if let Some(worker) = setup.poll(model, self.timeouts, self.prompt, &self.localizer)
                 {
+                    self.preparing = worker.is_preparing();
                     self.runtime = Runtime::Ready(worker);
                     self.model = None;
                     self.publish(false, true);
@@ -112,8 +114,13 @@ impl Desktop {
                 }
             }
             Runtime::Ready(worker) => {
+                let preparing = worker.is_preparing();
+                let changed = self.preparing != preparing;
+                self.preparing = preparing;
                 if let Some(replace_text) = self.editor.poll_correction(worker, &self.localizer) {
                     self.publish(replace_text, true);
+                } else if changed {
+                    self.publish(false, false);
                 }
             }
             Runtime::Unavailable(_) => (),
@@ -128,13 +135,9 @@ impl Desktop {
         }
     }
 
-    fn shutdown(&mut self) {
+    fn close(&mut self) -> Runtime {
         self.editor.close();
-        match std::mem::replace(&mut self.runtime, Runtime::Unavailable(String::new())) {
-            Runtime::Setup(setup) => setup.shutdown(),
-            Runtime::Ready(worker) => stop_correction_worker(worker),
-            Runtime::Unavailable(_) => (),
-        }
+        std::mem::replace(&mut self.runtime, Runtime::Unavailable(String::new()))
     }
 }
 
@@ -180,6 +183,7 @@ pub(crate) fn run(
         ..ModelView::default()
     });
 
+    let preparing = matches!(runtime, Runtime::Ready(_));
     let exit_code = tauri::Builder::default()
         .manage(Mutex::new(Desktop {
             runtime,
@@ -190,6 +194,7 @@ pub(crate) fn run(
             shortcuts,
             updates: None,
             ready: false,
+            preparing,
             animations: false,
             started_at,
             timeouts,
@@ -260,10 +265,16 @@ pub(crate) fn run(
         .build(tauri::generate_context!())?
         .run_return(|app, event| {
             if let RunEvent::Exit = event {
-                app.state::<Mutex<Desktop>>()
+                let runtime = app
+                    .state::<Mutex<Desktop>>()
                     .lock()
                     .expect("desktop state")
-                    .shutdown();
+                    .close();
+                match runtime {
+                    Runtime::Setup(setup) => setup.shutdown(),
+                    Runtime::Ready(worker) => stop_correction_worker(worker),
+                    Runtime::Unavailable(_) => (),
+                }
             }
         });
     if exit_code == 0 {

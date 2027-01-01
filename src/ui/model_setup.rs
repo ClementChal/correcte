@@ -166,16 +166,13 @@ impl ModelSetup {
         localizer: &Localizer,
     ) -> Phase {
         set_stage(view, "model-engine-starting", false, localizer);
-        match PreparationReply::request(&worker.requests) {
+        match worker.request_preparation() {
             Ok(reply) => Phase::Engine { worker, reply },
-            Err(error) => {
-                stop_correction_worker(worker);
-                engine_failed(
-                    view,
-                    error_messages::preparation_error(error, localizer),
-                    None,
-                )
-            }
+            Err(error) => engine_failed(
+                view,
+                error_messages::preparation_error(error, localizer),
+                None,
+            ),
         }
     }
 

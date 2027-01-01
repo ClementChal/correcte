@@ -68,6 +68,16 @@ close = "Control+W"
 
 Keep `theme`, `language`, `model_path`, and `engine_mode` above `[shortcuts]`. Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional `Control` and `Shift`. Correcte rejects duplicate combinations and reserves standard editing shortcuts. Invalid combinations trigger a message and restore the defaults. Escape remains available in addition to the configured close shortcut.
 
+### Prompt cache
+
+Correcte can save the engine state for its built-in correction instructions. The first launch for a new model or configuration can take longer to prepare because the engine processes those instructions and saves the result. Later launches can reuse the saved state. Drafts and corrections are excluded from this cache.
+
+On Debian, the cache lives in `$XDG_CACHE_HOME/correcte/`, usually `~/.cache/correcte/`. On Windows, it lives in `%LOCALAPPDATA%\Correcte\cache`. Quit Correcte before deleting that directory. Correcte can recreate it on a later launch.
+
+Correction remains available when the cache is missing, unusable, or unsupported. Correcte skips persistence for split GGUF models.
+
+Cache logs record stage starts and outcomes, elapsed time, and whether persistence is enabled for each engine launch. If the engine exits during startup with caching enabled or cache preparation leaves it unusable, Correcte retries once without persistence with a fresh startup budget. Persistence then stays disabled for the session. The logs record the retry budget and omit cache paths, prompts, and user text.
+
 ## Build and troubleshoot
 
 The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and automatic releases. For a development build on Debian, install Rustup, Node.js 24 and the following dependencies, then run these commands from the repository root.
@@ -105,7 +115,7 @@ CORRECTE_ENGINE_REQUEST_TIMEOUT_SECS=120
 
 Use `off`, `error`, `warn`, `info`, `debug`, or `trace` for the log level and positive whole seconds for each timeout.
 
-Correcte preloads the engine after the first window display. Startup gets 15 seconds per attempt by default. If automatic startup exits or times out, Correcte retries once on CPU with a fresh 15-second budget, then keeps CPU for the session. Opening Correcte again retries automatic placement when `engine_mode` is `auto`. No GPU is a normal CPU startup, not a failure. A crash during correction reports the error without replaying the request; the next correction uses CPU. The 120-second request timeout is separate.
+Correcte preloads the engine after the first window display. Startup gets 15 seconds per attempt by default. If automatic startup still fails after any applicable cache retry, Correcte can retry on CPU with a fresh 15-second budget, then keeps CPU for the session. Opening Correcte again retries automatic placement when `engine_mode` is `auto`. No GPU is a normal CPU startup, not a failure. A crash during correction reports the error without replaying the request; the next correction uses CPU. The 120-second request timeout is separate.
 
 On Linux, logs are stored in `$XDG_STATE_HOME/correcte/logs/`, usually `~/.local/state/correcte/logs/`. On Windows, logs are in `%LOCALAPPDATA%\Correcte\logs`. Correcte keeps the current log and one archive, rotating at around 1 MiB. Logs record timings and error categories. Clipboard text, prompts, model output and raw engine logs are excluded. Correcte can still run when the log directory is unavailable or another instance owns the log.
 

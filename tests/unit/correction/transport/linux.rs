@@ -224,7 +224,7 @@ fn preparation_timeout_reaps_the_running_server_and_removes_its_socket_directory
     command
         .args(["-c", r#"printf '%s\n' "$$"; exec /usr/bin/sleep 30"#])
         .stdout(Stdio::from(OwnedFd::from(pid_writer)));
-    let mut server = Some(LlamaServer::spawn(&mut command, connection).unwrap());
+    let mut server = Some(LlamaServer::spawn(&mut command, connection, None).unwrap());
     drop(command);
     let mut pid = String::new();
     BufReader::new(pid_reader).read_line(&mut pid).unwrap();
@@ -255,10 +255,49 @@ fn detects_engine_exit_before_readiness() {
         &model,
         Path::new("/usr/bin/false"),
         crate::correction::EngineMode::Cpu,
+        false,
     )
     .unwrap();
     assert!(matches!(
         server.wait_until_ready(Duration::from_secs(2), &AtomicBool::new(false)),
         Err(CorrectionError::ServerExited(_))
     ));
+}
+
+#[test]
+fn slot_requests_post_the_fixed_filename_over_the_private_socket() {
+    use crate::correction::protocol::SlotAction::{Restore, Save};
+
+    let connection = Connection::new().unwrap();
+    let listener = UnixListener::bind(connection.directory.path().join("llama.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut command = Command::new("/usr/bin/sleep");
+    command.arg("30");
+    let mut server = LlamaServer::spawn(&mut command, connection, None).unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            for (endpoint, response) in [
+                ("/slots/0?action=save", r#"{"id_slot":0,"filename":"slot.bin","n_saved":42,"n_written":1024,"timings":{"save_ms":1}}"#),
+                ("/slots/0?action=restore", r#"{"id_slot":0,"filename":"slot.bin","n_restored":21,"n_read":512,"timings":{"restore_ms":1}}"#),
+            ] {
+                let stream = accept(&listener);
+                let (request, body) = read_request(&stream);
+                assert!(request.starts_with(&format!("POST {endpoint} ")));
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                    serde_json::json!({"filename": "slot.bin"})
+                );
+                respond(stream, "200 OK", response);
+            }
+        });
+        let cancelled = AtomicBool::new(false);
+        for (action, count) in [(Save, 42), (Restore, 21)] {
+            assert_eq!(
+                server
+                    .exchange_slot(action, Duration::from_secs(2), &cancelled)
+                    .unwrap(),
+                count
+            );
+        }
+    });
 }

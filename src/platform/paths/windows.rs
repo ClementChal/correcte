@@ -7,7 +7,6 @@ use std::{
     ptr::null_mut,
     slice,
 };
-
 use windows_sys::{
     Win32::{
         System::Com::CoTaskMemFree,
@@ -17,6 +16,12 @@ use windows_sys::{
         },
     },
     core::GUID,
+};
+
+mod cache;
+pub(crate) use cache::{
+    CacheDirectoryGuard, create_private_cache_directory, open_cache_file, private_cache_directory,
+    prompt_cache_file_identity, publish_cache_directory,
 };
 
 fn known_folder(id: &GUID) -> io::Result<PathBuf> {
@@ -63,6 +68,10 @@ pub(crate) fn model_directory() -> io::Result<PathBuf> {
 
 pub(crate) fn log_directory() -> Option<PathBuf> {
     application_path(&known_folder(&FOLDERID_LocalAppData).ok()?, "logs").ok()
+}
+
+pub(crate) fn prompt_cache_directory() -> Option<PathBuf> {
+    application_path(&known_folder(&FOLDERID_LocalAppData).ok()?, "cache").ok()
 }
 
 fn installed_engine(executable: &Path) -> PathBuf {

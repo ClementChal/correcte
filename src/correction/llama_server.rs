@@ -1,3 +1,5 @@
+mod cache;
+
 use std::{
     path::Path,
     process::{Command, ExitStatus, Stdio},
@@ -10,13 +12,17 @@ use crate::platform::child_process::ManagedChild;
 
 use super::{
     CorrectionError,
+    prompt_cache::PromptCacheLaunch,
     protocol::{CHAT_ENDPOINT, decode_correction, encode_correction},
-    transport::Connection,
+    transport::{Connection, Response},
 };
 
 pub(super) struct LlamaServer {
     child: ManagedChild,
     connection: Connection,
+    pub(super) prompt_cache_launch: Option<PromptCacheLaunch>,
+    #[cfg(test)]
+    pub(super) resolve_cache_root: Option<Box<dyn FnOnce() -> std::path::PathBuf + Send>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,6 +31,14 @@ pub(crate) enum EngineMode {
     Auto,
     Cpu,
 }
+
+pub(super) const ENGINE_CONTEXT_ARGS: &[&str] = &[
+    "--ctx-size",
+    "4096",
+    "--parallel",
+    "1",
+    "--no-context-shift",
+];
 
 pub(crate) fn valid_model_path(path: &Path) -> bool {
     path.is_absolute() && path.is_file()
@@ -35,26 +49,44 @@ impl LlamaServer {
         model_path: &Path,
         engine_program: &Path,
         mode: EngineMode,
+        persistence: bool,
     ) -> Result<Self, CorrectionError> {
         if !valid_model_path(model_path) {
             return Err(CorrectionError::InvalidModelPath);
         }
+        let prompt_cache_launch = persistence
+            .then(|| PromptCacheLaunch::new(model_path, engine_program, mode))
+            .flatten();
         let mut connection = Connection::new()?;
-        let mut command = engine_command(model_path, engine_program, mode);
+        let mut command = engine_command(
+            model_path,
+            engine_program,
+            mode,
+            prompt_cache_launch
+                .as_ref()
+                .map(PromptCacheLaunch::staging_directory),
+        );
         connection.configure(&mut command);
-        let server = Self::spawn(&mut command, connection)?;
-        log::info!("engine_mode_requested mode={mode:?}");
+        let server = Self::spawn(&mut command, connection, prompt_cache_launch)?;
+        let cache_enabled = server.prompt_cache_launch.is_some();
+        log::info!("engine_mode_requested mode={mode:?} cache_enabled={cache_enabled}");
         Ok(server)
     }
 
     pub(super) fn spawn(
         command: &mut Command,
         connection: Connection,
+        prompt_cache_launch: Option<PromptCacheLaunch>,
     ) -> Result<Self, CorrectionError> {
         let child = ManagedChild::spawn(command).map_err(CorrectionError::StartServer)?;
-
         log::info!("engine_started");
-        Ok(Self { child, connection })
+        Ok(Self {
+            child,
+            connection,
+            prompt_cache_launch,
+            #[cfg(test)]
+            resolve_cache_root: None,
+        })
     }
 
     pub(super) fn exit_status(&mut self) -> Result<Option<ExitStatus>, CorrectionError> {
@@ -92,19 +124,35 @@ impl LlamaServer {
         timeout: Duration,
         cancelled: &AtomicBool,
     ) -> Result<String, CorrectionError> {
-        let body = encode_correction(prompt, text);
-        let response = self.connection.exchange(
-            self.child.id(),
+        self.prompt_cache_launch.take();
+        decode_correction(self.post(
             CHAT_ENDPOINT,
+            encode_correction(prompt, text),
             timeout,
-            Some(body),
-            &mut || check_running(&mut self.child, cancelled),
-        )?;
-        decode_correction(response)
+            cancelled,
+        )?)
+    }
+
+    pub(super) fn post(
+        &mut self,
+        endpoint: &str,
+        body: String,
+        timeout: Duration,
+        cancelled: &AtomicBool,
+    ) -> Result<Response, CorrectionError> {
+        self.connection
+            .exchange(self.child.id(), endpoint, timeout, Some(body), &mut || {
+                check_running(&mut self.child, cancelled)
+            })
     }
 }
 
-fn engine_command(model_path: &Path, engine_program: &Path, mode: EngineMode) -> Command {
+fn engine_command(
+    model_path: &Path,
+    engine_program: &Path,
+    mode: EngineMode,
+    slot_directory: Option<&Path>,
+) -> Command {
     let mut command = Command::new(engine_program);
     command.env_remove("GGML_BACKEND_PATH");
     if let Some(directory) = engine_program.parent().filter(|path| path.is_absolute()) {
@@ -135,18 +183,15 @@ fn engine_command(model_path: &Path, engine_program: &Path, mode: EngineMode) ->
         .env_remove("LLAMA_API_KEY")
         .arg("--model")
         .arg(model_path)
-        .args([
-            "--offline",
-            "--ctx-size",
-            "4096",
-            "--parallel",
-            "1",
-            "--no-context-shift",
-            "--no-webui",
-        ])
+        .arg("--offline")
+        .args(ENGINE_CONTEXT_ARGS)
+        .arg("--no-webui")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if let Some(directory) = slot_directory {
+        command.arg("--slot-save-path").arg(directory);
+    }
     match mode {
         EngineMode::Auto => command.args([
             "--n-gpu-layers",
