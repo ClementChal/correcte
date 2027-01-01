@@ -56,6 +56,21 @@ impl Session {
         }
     }
 
+    pub(crate) fn apply_local_revert(&mut self, expected_text: &str, text: String) -> bool {
+        if self.state != State::Editing || self.text != expected_text {
+            return false;
+        }
+        self.text = text;
+        if self.text_before_correction.as_ref() == Some(&self.text) {
+            self.text_before_correction = None;
+        }
+        true
+    }
+
+    pub(crate) fn text_before_correction(&self) -> Option<&str> {
+        self.text_before_correction.as_deref()
+    }
+
     pub(crate) fn can_start_correction(&self) -> bool {
         self.state == State::Editing && !self.text.trim().is_empty()
     }

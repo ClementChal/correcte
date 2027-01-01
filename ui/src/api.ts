@@ -16,12 +16,18 @@ export interface ModelState {
   error: boolean;
 }
 
+export interface CorrectionSegment {
+  before: string;
+  after: string;
+}
+
 export interface Update {
   editor: EditorState;
   model: ModelState | null;
   activation: number;
   revision: number;
   text: string | null;
+  correctionDiff: CorrectionSegment[] | null;
   focus: boolean;
   animations: boolean;
 }
@@ -42,6 +48,7 @@ interface Bootstrap {
 
 export type Action =
   | { type: "edit"; text: string }
+  | { type: "revertCorrectionSegment"; expectedText: string; text: string }
   | { type: "correct" | "copy" | "undo" | "retry" };
 
 export function connect(onUpdate: (update: Update) => void): Promise<Bootstrap> {

@@ -1,4 +1,6 @@
 #draft {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   caret-color: var(--color-primary);
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -10,8 +12,82 @@
   color: var(--color-base-content);
 }
 
-#draft[readonly] {
+#draft[data-empty]::before {
+  content: attr(placeholder);
+  color: var(--correcte-muted);
+  pointer-events: none;
+}
+
+#draft[contenteditable="false"] {
   color: transparent;
+}
+
+#draft[contenteditable="false"]::before,
+#draft[contenteditable="false"] [data-correction] {
+  visibility: hidden;
+}
+
+#draft [data-correction] {
+  background-color: var(--correcte-selection);
+  border-radius: 0.2em;
+  text-decoration: underline dotted;
+}
+
+#draft [data-deletion]::before {
+  content: "";
+  display: inline-block;
+  margin-inline: 0.12em;
+  height: 0.75em;
+  border-inline-start: 2px dotted currentColor;
+}
+
+#correction-detail {
+  width: max-content;
+  min-width: min(184px, calc(100vw - 24px));
+  max-width: min(384px, calc(100vw - 24px));
+  max-height: calc(100svh - 24px);
+  overflow-y: auto;
+  box-shadow: var(--correcte-review-shadow);
+}
+
+.correction-detail-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+
+.correction-detail-row span {
+  color: var(--correcte-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.correction-detail-row p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+#correction-before {
+  color: var(--correcte-muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+#correction-after {
+  color: var(--color-base-content);
+  font-weight: 600;
+}
+
+#correction-detail[data-kind="addition"] #correction-before {
+  font-style: italic;
+  text-decoration: none;
+}
+
+#correction-detail[data-kind="deletion"] #correction-after {
+  font-style: italic;
+  font-weight: 400;
 }
 
 #correction-skeleton {

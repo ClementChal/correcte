@@ -67,9 +67,12 @@ pub(super) fn editor_action(
     action: editor::Action,
 ) {
     let mut desktop = state.lock().expect("desktop state");
-    // A queued copy can follow undo. Edits also need the exact draft revision.
+    // A queued copy can follow undo. Draft mutations need the exact revision.
     if activation != desktop.editor.activation
-        || matches!(action, editor::Action::Edit { .. }) && revision != desktop.editor.revision
+        || matches!(
+            action,
+            editor::Action::Edit { .. } | editor::Action::RevertCorrectionSegment { .. }
+        ) && revision != desktop.editor.revision
     {
         return;
     }

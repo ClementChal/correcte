@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::i18n::Localizer;
 
+use super::correction_diff::CorrectionSegment;
 use super::shortcuts::ShortcutBindings;
 
 #[derive(Clone, Default, PartialEq, Serialize)]
@@ -27,12 +28,14 @@ pub(super) struct EditorView {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Update {
     pub(super) editor: EditorView,
     pub(super) model: Option<ModelView>,
     pub(super) activation: u32,
     pub(super) revision: u32,
     pub(super) text: Option<String>,
+    pub(super) correction_diff: Option<Vec<CorrectionSegment>>,
     pub(super) focus: bool,
     pub(super) animations: bool,
 }
@@ -67,6 +70,11 @@ pub(super) fn labels(
         "copy-all-action",
         "undo-correction-action",
         "undo-correction-help",
+        "correction-detail",
+        "correction-before",
+        "correction-after",
+        "correction-no-text",
+        "correction-deletion",
         "close-action",
         "correction-failed",
     ]

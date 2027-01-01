@@ -1,5 +1,6 @@
 mod clipboard;
 mod commands;
+mod correction_diff;
 mod editor;
 mod error_messages;
 mod model_setup;
@@ -73,14 +74,19 @@ impl Desktop {
             activation: self.editor.activation,
             revision: self.editor.revision,
             text: replace_text.then(|| self.editor.text().to_owned()),
+            correction_diff: None,
             focus,
             animations: self.animations,
         }
     }
 
     fn publish(&self, replace_text: bool, focus: bool) {
+        self.send_update(self.snapshot(replace_text, focus));
+    }
+
+    fn send_update(&self, update: Update) {
         if let Some(channel) = &self.updates
-            && channel.send(self.snapshot(replace_text, focus)).is_err()
+            && channel.send(update).is_err()
         {
             log::warn!("ui_update_failed");
         }
@@ -117,8 +123,10 @@ impl Desktop {
                 let preparing = worker.is_preparing();
                 let changed = self.preparing != preparing;
                 self.preparing = preparing;
-                if let Some(replace_text) = self.editor.poll_correction(worker, &self.localizer) {
-                    self.publish(replace_text, true);
+                if let Some(diff) = self.editor.poll_correction(worker, &self.localizer) {
+                    let mut update = self.snapshot(!diff.is_empty(), true);
+                    update.correction_diff = (!diff.is_empty()).then_some(diff);
+                    self.send_update(update);
                 } else if changed {
                     self.publish(false, false);
                 }

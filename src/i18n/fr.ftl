@@ -11,7 +11,12 @@ editor-word-count = { $count ->
    *[other] { $count } mots
     }
 undo-correction-action = Annuler
-undo-correction-help = Annuler la correction (Ctrl+Z)
+undo-correction-help = Annuler toute la correction
+correction-detail = Détail de la correction
+correction-before = Avant
+correction-after = Après
+correction-no-text = Aucun texte
+correction-deletion = Texte supprimé :
 correct-button = Corriger ({ $shortcut })
 copy-button = Copier ({ $shortcut })
 correct-action = Corriger

@@ -15,6 +15,7 @@ tauri = { version = "2", features = ["custom-protocol"] }
 sys-locale = "0.3.2"
 tempfile = "3.27.0"
 toml = { version = "1.2.3", features = ["serde"] }
+similar = { version = "3.3.0", features = ["unicode"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["fs", "socket", "user"] }

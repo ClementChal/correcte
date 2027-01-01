@@ -8,7 +8,7 @@ function chord(event: KeyboardEvent): string {
 
 export function bindShortcuts(
   shortcuts: Shortcuts,
-  buttons: { correct: HTMLButtonElement; copy: HTMLButtonElement; undo: HTMLButtonElement },
+  buttons: { correct: HTMLButtonElement; copy: HTMLButtonElement },
   close: () => void,
 ) {
   document.addEventListener("keydown", (event) => {
@@ -20,10 +20,9 @@ export function bindShortcuts(
       return;
     }
     const button = key === shortcuts.correct ? buttons.correct :
-      key === shortcuts.copyAll ? buttons.copy :
-      key === "Control+Z" && !buttons.undo.hidden ? buttons.undo : undefined;
-    if (!button || button.disabled) return;
+      key === shortcuts.copyAll ? buttons.copy : undefined;
+    if (!button) return;
     event.preventDefault();
-    if (!event.repeat) button.click();
+    if (!button.disabled && !event.repeat) button.click();
   });
 }

@@ -1,6 +1,6 @@
 import { element } from "../dom";
 
-export function mountCorrectionSkeleton(input: HTMLTextAreaElement) {
+export function mountCorrectionSkeleton(input: HTMLElement, readText: () => string) {
   const skeleton = element("correction-skeleton");
   const measurement = element("draft-measurement");
   const lines = element("correction-lines");
@@ -9,7 +9,7 @@ export function mountCorrectionSkeleton(input: HTMLTextAreaElement) {
     if (skeleton.hidden) return;
 
     const style = getComputedStyle(input);
-    // Measure with the textarea's available width, including any space taken by its scrollbar.
+    // Measure with the draft's available width, including any space taken by its scrollbar.
     Object.assign(measurement.style, {
       width: `${input.getBoundingClientRect().width - (input.offsetWidth - input.clientWidth)}px`,
       padding: style.padding,
@@ -22,7 +22,7 @@ export function mountCorrectionSkeleton(input: HTMLTextAreaElement) {
       textAlign: style.textAlign,
       direction: style.direction,
     });
-    measurement.textContent = input.value;
+    measurement.textContent = readText();
 
     const range = document.createRange();
     range.selectNodeContents(measurement);
