@@ -64,12 +64,16 @@ impl Editor {
         self.session.text()
     }
 
-    pub(super) fn view(&self, localizer: &Localizer) -> EditorView {
+    pub(super) fn can_correct(&self, preparing: bool) -> bool {
+        !preparing && self.session.can_start_correction()
+    }
+
+    pub(super) fn view(&self, localizer: &Localizer, preparing: bool) -> EditorView {
         let correcting = self.session.active_request().is_some();
         EditorView {
             status: self.status.clone(),
             word_count: localizer.word_count(self.session.word_count()),
-            can_correct: self.session.can_start_correction(),
+            can_correct: self.can_correct(preparing),
             can_undo: self.session.can_undo_correction(),
             can_copy: !correcting && !self.text().is_empty(),
             copy_succeeded: self.copy_succeeded,
@@ -82,6 +86,7 @@ impl Editor {
         action: Action,
         runtime: &Runtime,
         localizer: &Localizer,
+        preparing: bool,
     ) -> bool {
         if self.session.active_request().is_some() {
             return false;
@@ -94,6 +99,9 @@ impl Editor {
             }
             Action::Correct => match runtime {
                 Runtime::Ready(worker) => {
+                    if !self.can_correct(preparing) {
+                        return false;
+                    }
                     let Some(correction) = self.session.start_correction() else {
                         return false;
                     };
@@ -175,3 +183,7 @@ impl Editor {
         Some(replaced)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/editor_availability.rs"]
+mod tests;

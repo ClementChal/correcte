@@ -1,9 +1,10 @@
 use super::*;
+use crate::platform::windows_security::LocalAllocation;
 use windows_sys::Win32::{
     Foundation::NO_ERROR,
     Security::{
         ACCESS_ALLOWED_ACE,
-        Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT},
+        Authorization::{ConvertSidToStringSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT},
         DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorControl, SE_DACL_PROTECTED,
     },
 };

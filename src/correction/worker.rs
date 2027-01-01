@@ -3,11 +3,11 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use crate::session::{Correction, RequestId};
@@ -33,7 +33,7 @@ pub(crate) enum PreparationError {
 pub(crate) struct PreparationReply(Receiver<Result<(), CorrectionError>>);
 
 impl PreparationReply {
-    pub(crate) fn request(requests: &Sender<WorkerRequest>) -> Result<Self, PreparationError> {
+    fn request(requests: &Sender<WorkerRequest>) -> Result<Self, PreparationError> {
         let (reply, result) = mpsc::channel();
         requests
             .send(WorkerRequest::Prepare(reply))
@@ -50,10 +50,16 @@ impl PreparationReply {
     }
 }
 
+#[derive(Default)]
+struct WorkerState {
+    cancelled: AtomicBool,
+    pending_preparations: AtomicUsize,
+}
+
 pub(crate) struct CorrectionWorker {
     pub(crate) requests: Sender<WorkerRequest>,
     pub(crate) replies: Receiver<CorrectionReply>,
-    cancelled: Arc<AtomicBool>,
+    state: Arc<WorkerState>,
     thread: JoinHandle<()>,
 }
 
@@ -67,29 +73,64 @@ impl CorrectionWorker {
     ) -> io::Result<Self> {
         let (requests, queued) = mpsc::channel();
         let (replies, results) = mpsc::channel();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let worker_cancelled = Arc::clone(&cancelled);
+        let state = Arc::new(WorkerState::default());
+        let worker_state = Arc::clone(&state);
         let thread = thread::Builder::new().spawn(move || {
             run(
                 mode,
-                &mut |mode| LlamaServer::start(&model_path, &engine_program, mode),
+                &mut |mode, persistence| {
+                    LlamaServer::start_with_persistence(
+                        &model_path,
+                        &engine_program,
+                        mode,
+                        persistence,
+                    )
+                },
                 engine_timeouts,
                 prompt,
                 &queued,
                 &replies,
-                &worker_cancelled,
+                &worker_state,
             );
         })?;
         Ok(Self {
             requests,
             replies: results,
-            cancelled,
+            state,
             thread,
         })
     }
 
+    pub(crate) fn is_preparing(&self) -> bool {
+        self.state.pending_preparations.load(Ordering::Relaxed) != 0 && !self.thread.is_finished()
+    }
+
+    pub(crate) fn preload(&self) {
+        self.state
+            .pending_preparations
+            .fetch_add(1, Ordering::Relaxed);
+        if self.requests.send(WorkerRequest::Preload).is_err() {
+            self.state
+                .pending_preparations
+                .fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn request_preparation(&self) -> Result<PreparationReply, PreparationError> {
+        self.state
+            .pending_preparations
+            .fetch_add(1, Ordering::Relaxed);
+        let reply = PreparationReply::request(&self.requests);
+        if reply.is_err() {
+            self.state
+                .pending_preparations
+                .fetch_sub(1, Ordering::Relaxed);
+        }
+        reply
+    }
+
     pub(crate) fn shutdown(self) -> thread::Result<()> {
-        self.cancelled.store(true, Ordering::Relaxed);
+        self.state.cancelled.store(true, Ordering::Relaxed);
         let _ = self.requests.send(WorkerRequest::Shutdown);
         self.thread.join()
     }
@@ -97,34 +138,42 @@ impl CorrectionWorker {
 
 fn run(
     mut mode: EngineMode,
-    start: &mut impl FnMut(EngineMode) -> Result<LlamaServer, CorrectionError>,
+    start: &mut impl FnMut(EngineMode, bool) -> Result<LlamaServer, CorrectionError>,
     engine_timeouts: EngineTimeouts,
     prompt: &str,
     requests: &Receiver<WorkerRequest>,
     replies: &Sender<CorrectionReply>,
-    cancelled: &AtomicBool,
+    state: &WorkerState,
 ) {
+    let cancelled = &state.cancelled;
     let mut server: Option<LlamaServer> = None;
     while let Ok(request) = requests.recv() {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
         let correction = match request {
-            WorkerRequest::Preload => {
-                if let Err(error) = get_or_start_server(&mut server, &mut || start(mode)) {
-                    log::warn!("engine_preload_failed error={error}");
-                }
-                continue;
-            }
-            WorkerRequest::Prepare(reply) => {
+            WorkerRequest::Preload | WorkerRequest::Prepare(_) => {
+                let mut reply = match request {
+                    WorkerRequest::Prepare(reply) => Some(reply),
+                    _ => None,
+                };
                 let result = prepare_engine(
                     &mut server,
                     &mut mode,
                     start,
-                    engine_timeouts.startup,
+                    engine_timeouts,
+                    prompt,
                     cancelled,
+                    &mut reply,
                 );
-                let _ = reply.send(result.map(|_| ()));
+                state.pending_preparations.fetch_sub(1, Ordering::Relaxed);
+                if let Err(error) = result {
+                    if let Some(reply) = reply {
+                        let _ = reply.send(Err(error));
+                    } else {
+                        log::warn!("engine_preload_failed error={error}");
+                    }
+                }
                 continue;
             }
             WorkerRequest::Correct(correction) => correction,
@@ -133,14 +182,18 @@ fn run(
         let id = correction.id;
         let started_at = Instant::now();
         log::info!("correction_started request_id={id:?}");
-        let result = prepare_engine(
+        state.pending_preparations.fetch_add(1, Ordering::Relaxed);
+        let prepared = prepare_engine(
             &mut server,
             &mut mode,
             start,
-            engine_timeouts.startup,
+            engine_timeouts,
+            prompt,
             cancelled,
-        )
-        .and_then(|current| {
+            &mut None,
+        );
+        state.pending_preparations.fetch_sub(1, Ordering::Relaxed);
+        let result = prepared.and_then(|current| {
             current.correct(prompt, &correction.text, engine_timeouts.request, cancelled)
         });
         let duration_ms = started_at.elapsed().as_millis();
@@ -199,9 +252,11 @@ fn use_cpu_after_failure(mode: &mut EngineMode, error: &CorrectionError) -> bool
 fn prepare_engine<'a>(
     server: &'a mut Option<LlamaServer>,
     mode: &mut EngineMode,
-    start: &mut impl FnMut(EngineMode) -> Result<LlamaServer, CorrectionError>,
-    timeout: Duration,
+    start: &mut impl FnMut(EngineMode, bool) -> Result<LlamaServer, CorrectionError>,
+    timeouts: EngineTimeouts,
+    prompt: &str,
     cancelled: &AtomicBool,
+    reply: &mut Option<Sender<Result<(), CorrectionError>>>,
 ) -> Result<&'a mut LlamaServer, CorrectionError> {
     if cancelled.load(Ordering::Relaxed) {
         server.take();
@@ -221,30 +276,85 @@ fn prepare_engine<'a>(
             }
         }
     }
-    let result = prepare_server(server, &mut || start(*mode), timeout, cancelled).map(|_| ());
-    if let Err(error) = &result
-        && !cancelled.load(Ordering::Relaxed)
-        && use_cpu_after_failure(mode, error)
-    {
+    let mut persistence = true;
+    loop {
+        let started = Instant::now();
+        let preparation_deadline = started + timeouts.startup + timeouts.request;
+        let mut remaining_startup = timeouts.startup;
+        let error = loop {
+            let started = Instant::now();
+            let deadline = (started + remaining_startup).min(preparation_deadline);
+            let ready = prepare_server_until(
+                server,
+                &mut || start(*mode, persistence),
+                deadline,
+                cancelled,
+            );
+            remaining_startup = remaining_startup.saturating_sub(started.elapsed());
+            let (error, cache_failed) = match ready {
+                Ok(current) => {
+                    if cancelled.load(Ordering::Relaxed) {
+                        server.take();
+                        return Err(CorrectionError::Cancelled);
+                    }
+                    if let Some(reply) = reply.take() {
+                        let _ = reply.send(Ok(()));
+                    }
+                    let deadline = (Instant::now() + timeouts.request).min(preparation_deadline);
+                    match current.prepare_prompt_cache(prompt, deadline, cancelled) {
+                        Ok(()) if !cancelled.load(Ordering::Relaxed) => {
+                            return Ok(server.as_mut().expect("ready server exists"));
+                        }
+                        Ok(()) => (CorrectionError::Cancelled, false),
+                        Err(error) => (error, true),
+                    }
+                }
+                Err(failure) => failure,
+            };
+            server.take();
+            if cancelled.load(Ordering::Relaxed) || matches!(error, CorrectionError::Cancelled) {
+                return Err(CorrectionError::Cancelled);
+            }
+            if cache_failed && persistence {
+                log::warn!("prompt_cache_retry_without_persistence error={error}");
+                persistence = false;
+            } else {
+                break error;
+            }
+        };
         // The CPU gets a fresh deadline even when automatic startup used its entire budget.
-        return prepare_server(server, &mut || start(*mode), timeout, cancelled);
+        if !use_cpu_after_failure(mode, &error) {
+            return Err(error);
+        }
     }
-    result?;
-    Ok(server.as_mut().expect("ready server exists"))
 }
 
+#[cfg(test)]
 pub(super) fn prepare_server<'a>(
     server: &'a mut Option<LlamaServer>,
     start: &mut impl FnMut() -> Result<LlamaServer, CorrectionError>,
-    timeout: Duration,
+    timeout: std::time::Duration,
     cancelled: &AtomicBool,
 ) -> Result<&'a mut LlamaServer, CorrectionError> {
+    prepare_server_until(server, start, Instant::now() + timeout, cancelled)
+        .map_err(|(error, _)| error)
+}
+
+fn prepare_server_until<'a>(
+    server: &'a mut Option<LlamaServer>,
+    start: &mut impl FnMut() -> Result<LlamaServer, CorrectionError>,
+    deadline: Instant,
+    cancelled: &AtomicBool,
+) -> Result<&'a mut LlamaServer, (CorrectionError, bool)> {
     const MAX_ATTEMPTS: usize = 3;
-    let deadline = Instant::now() + timeout;
     for attempt in 1..=MAX_ATTEMPTS {
         if cancelled.load(Ordering::Relaxed) {
             server.take();
-            return Err(CorrectionError::Cancelled);
+            return Err((CorrectionError::Cancelled, false));
+        }
+        if Instant::now() >= deadline {
+            server.take();
+            return Err((CorrectionError::StartupTimeout, false));
         }
         let result = get_or_start_server(server, start).and_then(|current| {
             current.wait_until_ready(
@@ -255,10 +365,15 @@ pub(super) fn prepare_server<'a>(
         match result {
             Ok(()) => return Ok(server.as_mut().expect("ready server exists")),
             Err(error) => {
+                let cache_rejected = matches!(error, CorrectionError::ServerExited(_))
+                    && !cancelled.load(Ordering::Relaxed)
+                    && server
+                        .as_mut()
+                        .is_some_and(|current| current.rejected_cache_option(deadline));
                 log::warn!("engine_preparation_failed error={error}");
                 server.take();
                 if !matches!(error, CorrectionError::EndpointInUse) || attempt == MAX_ATTEMPTS {
-                    return Err(error);
+                    return Err((error, cache_rejected));
                 }
             }
         }

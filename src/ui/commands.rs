@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use tauri::{State, WebviewWindow, ipc::Channel};
 
-use crate::{config::Theme, correction::WorkerRequest, platform::desktop};
+use crate::{config::Theme, platform::desktop};
 
 use super::{
     Desktop, Runtime, editor,
@@ -47,7 +47,7 @@ pub(super) fn frontend_ready(
     );
     match &desktop.runtime {
         Runtime::Ready(worker) => {
-            let _ = worker.requests.send(WorkerRequest::Preload);
+            worker.preload();
         }
         Runtime::Setup(_) => {
             desktop.start_model_setup();
@@ -80,9 +80,10 @@ pub(super) fn editor_action(
             runtime,
             editor,
             localizer,
+            preparing,
             ..
         } = &mut *desktop;
-        let replace_text = editor.apply(action, runtime, localizer);
+        let replace_text = editor.apply(action, runtime, localizer, *preparing);
         desktop.publish(replace_text, replace_text);
     }
 }

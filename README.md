@@ -68,6 +68,14 @@ close = "Control+W"
 
 Keep `theme`, `language`, `model_path`, and `engine_mode` above `[shortcuts]`. Use `Control` with a letter or `Return`, optionally with `Shift`, or use `F1` through `F12` with optional `Control` and `Shift`. Correcte rejects duplicate combinations and reserves standard editing shortcuts. Invalid combinations trigger a message and restore the defaults. Escape remains available in addition to the configured close shortcut.
 
+### Prompt cache
+
+Correcte can save the engine state for its built-in correction instructions. The first launch for a new model or configuration can take longer to prepare because the engine processes those instructions and saves the result. Later launches can reuse the saved state. Drafts and corrections are excluded from this cache.
+
+On Debian, the cache lives in `$XDG_CACHE_HOME/correcte/`, usually `~/.cache/correcte/`. On Windows, it lives in `%LOCALAPPDATA%\Correcte\cache`. Quit Correcte before deleting that directory. Correcte can recreate it on a later launch.
+
+Correction remains available when the cache is missing, unusable, or unsupported. Correcte skips persistence for split GGUF models.
+
 ## Build and troubleshoot
 
 The [packaging guide](packaging/README.md) covers Debian and Windows builds, desktop tests, and automatic releases. For a development build on Debian, install Rustup, Node.js 24 and the following dependencies, then run these commands from the repository root.

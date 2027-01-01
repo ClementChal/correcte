@@ -16,7 +16,7 @@ fn automatic_placement_loads_only_the_isolated_backend_and_cpu_never_loads_it() 
     std::fs::write(&backend, []).unwrap();
 
     for mode in [EngineMode::Auto, EngineMode::Cpu] {
-        let command = engine_command(Path::new("/model.gguf"), &engine, mode);
+        let command = engine_command(Path::new("/model.gguf"), &engine, mode, None);
         assert_eq!(command.get_current_dir(), Some(fixture.path()));
         let arguments: Vec<_> = command.get_args().collect();
         assert!(
@@ -54,10 +54,28 @@ fn automatic_placement_loads_only_the_isolated_backend_and_cpu_never_loads_it() 
         }
     }
     std::fs::remove_file(backend).unwrap();
-    let command = engine_command(Path::new("/model.gguf"), &engine, EngineMode::Auto);
+    let command = engine_command(Path::new("/model.gguf"), &engine, EngineMode::Auto, None);
     assert!(
         command
             .get_envs()
             .any(|(name, value)| name == OsStr::new("GGML_BACKEND_PATH") && value.is_none())
     );
+}
+
+#[test]
+fn engine_enables_slot_save_only_with_a_staging_directory() {
+    let model = Path::new("model.gguf");
+    let engine = Path::new("llama-server");
+    let staging = tempfile::tempdir().unwrap();
+
+    let command = engine_command(model, engine, EngineMode::Auto, Some(staging.path()));
+    let arguments: Vec<_> = command.get_args().collect();
+    assert!(
+        arguments
+            .windows(2)
+            .any(|args| args == [OsStr::new("--slot-save-path"), staging.path().as_os_str()])
+    );
+
+    let command = engine_command(model, engine, EngineMode::Auto, None);
+    assert!(!command.get_args().any(|arg| arg == "--slot-save-path"));
 }

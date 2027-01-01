@@ -1,5 +1,6 @@
 mod error;
 mod llama_server;
+mod prompt_cache;
 mod protocol;
 mod transport;
 mod worker;
@@ -35,3 +36,7 @@ pub(crate) fn prompt_for(language: Language) -> &'static str {
         Language::German => include_str!("prompts/strict.de.md"),
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/correction/cache_bench.rs"]
+mod cache_bench;
