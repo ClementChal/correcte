@@ -37,7 +37,14 @@ fn cache_rejects_changed_or_partial_state() {
     let cache = fixture.open(EngineMode::Cpu).unwrap();
     let state = cache.staging_directory().join(SLOT_FILENAME);
     fs::write(&state, "synthetic slot").unwrap();
-    assert!(cache.publish(test_budget()));
+    cache
+        .check_inputs()
+        .expect("validate model and engine identity");
+    private_cache_directory(cache.staging_directory()).expect("validate slot staging directory");
+    open_cache_file(&state, false).expect("validate staged slot");
+    cache
+        .publish_entry(test_budget())
+        .expect("publish valid slot");
     assert!(is_valid(&cache));
 
     let foreign_file = fixture.directory.path().join("foreign");

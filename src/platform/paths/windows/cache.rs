@@ -144,7 +144,7 @@ fn private_cache_permissions(file: &File, protected_root: bool) -> io::Result<()
         return Err(io::Error::from_raw_os_error(status as i32));
     }
     let descriptor = LocalAllocation::new(descriptor)?;
-    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let denied = |reason| io::Error::new(io::ErrorKind::PermissionDenied, reason);
     let mut ace = null_mut();
     let mut control = 0;
     let mut revision = 0;
@@ -159,7 +159,7 @@ fn private_cache_permissions(file: &File, protected_root: bool) -> io::Result<()
                     || control & SE_DACL_PROTECTED == 0
             })
     {
-        return Err(denied());
+        return Err(denied("unexpected cache security descriptor"));
     }
     // SAFETY: Read the common header first and access the remaining ACE fields only for allow ACEs.
     let header = unsafe { &*ace.cast::<windows_sys::Win32::Security::ACE_HEADER>() };
@@ -167,19 +167,21 @@ fn private_cache_permissions(file: &File, protected_root: bool) -> io::Result<()
         || (protected_root
             && u32::from(header.AceFlags) != (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE))
     {
-        return Err(denied());
+        return Err(denied("unexpected cache access rule"));
     }
     // SAFETY: This is a validated allow ACE held by the live security descriptor.
     let ace = unsafe { &*ace.cast::<ACCESS_ALLOWED_ACE>() };
     let sid = current_user_sid()?;
     // SAFETY: Both SIDs are from the live security descriptor.
+    if unsafe { sid_string(owner)? } != sid {
+        return Err(denied("cache owner differs from the current user"));
+    }
     if ace.Mask != FILE_ALL_ACCESS
-        || unsafe {
-            sid_string(owner)? != sid
-                || sid_string((&raw const ace.SidStart).cast_mut().cast())? != sid
-        }
+        || unsafe { sid_string((&raw const ace.SidStart).cast_mut().cast())? } != sid
     {
-        return Err(denied());
+        return Err(denied(
+            "cache access rule differs from current-user full access",
+        ));
     }
     Ok(())
 }
